@@ -2,16 +2,16 @@
 // Both are removed only when nothing alive can still own them.
 import * as fsp from "node:fs/promises";
 import { basename, dirname, join, sep } from "node:path";
-import { pidAliveNow } from "./lock";
-import { runTool } from "./platform";
+import { isTempInFlight, runTool } from "./platform";
 
 // A git that holds a lock longer than this has stopped working; younger ones may belong to a git starting right now.
 export const LOCK_GRACE_MS = 2_000;
 const LIST_TIMEOUT_MS = 10_000;
-const TEMP_NAME_RE = /^\.keyref-(\d+)-[0-9a-f]+\.tmp$/; // platform.ts atomicWrite: .keyref-<pid>-<random>.tmp
+const TEMP_NAME_RE = /^\.keyref-\d+-[0-9a-f]+\.tmp$/; // platform.ts atomicWrite: .keyref-<pid>-<random>.tmp
 
-// Temporary files whose writer is gone, in every folder the app writes in: the data folder and these below it. A live
-// writer (this process included) is left alone: its file is excluded from commits anyway. Links are never followed.
+// Temporary files whose writer is gone, in every folder the daemon writes in: the data folder and these below it. No other program
+// writes there and the lock allows one daemon, so what this process is not writing now is left over. The pid in the name is not asked:
+// Windows soon gives the number of a process that ended to a new one. Links are never followed.
 export async function removeStaleTemps(vaultDir: string): Promise<void> {
   const home = dirname(vaultDir);
   const root = await fsp.realpath(home).catch(() => null);
@@ -21,8 +21,7 @@ export async function removeStaleTemps(vaultDir: string): Promise<void> {
     const dir = join(home, below);
     if ((await fsp.realpath(dir).catch(() => null)) !== join(root, below)) continue; // missing, or a link on the way
     for (const entry of await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])) {
-      const pid = Number(TEMP_NAME_RE.exec(entry.name)?.[1] ?? Number.NaN);
-      if (entry.isFile() && Number.isSafeInteger(pid) && pid !== process.pid && !pidAliveNow(pid)) await fsp.unlink(join(dir, entry.name)).catch(() => {});
+      if (entry.isFile() && TEMP_NAME_RE.test(entry.name) && !isTempInFlight(entry.name)) await fsp.unlink(join(dir, entry.name)).catch(() => {});
     }
   }
 }

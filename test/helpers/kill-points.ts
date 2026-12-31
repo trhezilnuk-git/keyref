@@ -36,7 +36,7 @@ type Case = { name: string; first: Kill; action: Action; second?: Kill; land?: n
 let world: World;
 let base: string;
 let cases: string;
-let deadPid = 0;
+const REUSED_PID = process.ppid; // the number of the process that ended belongs to a living program now, as Windows does soon
 let serial = 0;
 const hooks = new Map<string, Step>(); // case folder -> the step hook of the run going on in it
 const spies: { mockRestore(): void }[] = [];
@@ -127,11 +127,11 @@ async function run(root: string, dev: string, kill: Kill | null = null, land: { 
   return out;
 }
 
-// A temporary file of a frozen run carries this test's pid; the next process sees the pid of a process that is gone.
+// A temporary file of a frozen run carries this test's pid; the next process sees the pid of a process that is gone, or of the program that has it now.
 function hideTemps(root: string, dev: string): void {
   for (const dir of [vault(root, dev), join(vault(root, dev), "records"), join(root, `${dev}-state`)]) {
     for (const name of existsSync(dir) ? readdirSync(dir) : []) {
-      if (name.startsWith(`.keyref-${process.pid}-`)) renameSync(join(dir, name), join(dir, name.replace(`-${process.pid}-`, `-${deadPid}-`)));
+      if (name.startsWith(`.keyref-${process.pid}-`)) renameSync(join(dir, name), join(dir, name.replace(`-${process.pid}-`, `-${REUSED_PID}-`)));
     }
   }
 }
@@ -255,7 +255,6 @@ export function registerKillPoints(which: readonly KillPointsPart[], actions: re
   // about two thousand cases of real git runs, side by side; Windows git is slower, and its job ends at 30 minutes
   setDefaultTimeout(WINDOWS ? 1_500_000 : 600_000);
   beforeAll(async () => {
-    deadPid = Bun.spawnSync(["true"]).pid; // gone once spawnSync returns
     world = await makeWorld();
     await world.device("a");
     await world.device("b");

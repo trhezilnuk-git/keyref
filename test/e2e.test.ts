@@ -20,7 +20,7 @@ import { formatInitialKey, parseInitialKey } from "../src/crypto";
 import { install } from "../src/install";
 import { buildExe } from "../src/install-build";
 import { pidAliveNow, readLockInfo } from "../src/lock";
-import { restrictAccess } from "../src/platform";
+import { restrictAccess, secureDir } from "../src/platform";
 import { WEB_PORT } from "../src/protocol";
 import { createGateGit, createLocalGit, createRunGh } from "../src/git-tools";
 import { createRepoGate } from "../src/repo-gate";
@@ -872,6 +872,7 @@ describe("end to end", () => {
         },
         autostartOn: async () => true,
         secureDataDir: () => restrictAccess(C.data), // for real, while the old program still runs
+        secureDir,
         restrict: restrictAccess,
         startDaemon: async () => {
           throw new Error("the test brings the daemon back through autostart");

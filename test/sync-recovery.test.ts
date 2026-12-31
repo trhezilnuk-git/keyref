@@ -1,9 +1,11 @@
 // Plan task 10, second rework (D76): idle devices make no commits, hidden records still travel, and a run that died
 // (SIGKILL, stale lock, open merge, half-written file) is repaired by the next run without losing a value.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import * as fsp from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { atomicWrite } from "../src/platform";
 import { gitRunsIn, removeStaleTemps } from "../src/sync-recover";
 import { removeDir } from "./helpers/remove-dir";
 import { fakeValue, makeWorld, REF_A, REF_B, type Device, type World } from "./helpers/sync-world";
@@ -255,15 +257,44 @@ describe("a run that died (D76 3)", () => {
 describe("temporary files of an interrupted write (D76 4)", () => {
   const tmpName = (pid: number): string => `.keyref-${pid}-0123456789abcdef.tmp`;
 
-  test("are never committed; a live writer's file stays on disk", async () => {
+  test("are never committed; one that is being written now stays on disk, and its write ends well", async () => {
     const [a] = (await devices(1)) as [Device];
     await a.put(REF_A, fakeValue());
-    const mine = join(a.dir, "records", tmpName(process.pid));
-    writeFileSync(mine, "{partial");
+    const target = join(a.dir, "records", "slow.json");
+    const [atRename, free] = [Promise.withResolvers<string>(), Promise.withResolvers<void>()];
+    const rename = fsp.rename;
+    const spy = spyOn(fsp, "rename").mockImplementation((async (from: string, to: string) => {
+      if (to === target) {
+        atRename.resolve(from);
+        await free.promise;
+      }
+      return rename(from, to);
+    }) as typeof fsp.rename);
+    try {
+      const writing = atomicWrite(target, "{whole}");
+      const mine = await atRename.promise;
+      expect(await a.sync.syncNow()).toMatchObject({ status: "synced", problem: null });
+      expect((await remoteFiles()).filter((p) => p.endsWith(".tmp"))).toEqual([]);
+      expect(existsSync(mine)).toBe(true);
+      expect(await a.sync.syncNow()).toMatchObject({ status: "synced", problem: null }); // and they do not keep the run busy
+      free.resolve();
+      await writing;
+      expect(readFileSync(target, "utf8")).toBe("{whole}");
+    } finally {
+      free.resolve();
+      spy.mockRestore();
+    }
+  });
+
+  // Windows gives the number of a process that ended to a new one soon, so a living process with that number says nothing. Only the
+  // daemon writes in these folders, and there is one: what it is not writing now was left by one that ended.
+  test("one whose number now belongs to another program, or to this one, is removed", async () => {
+    const [a] = (await devices(1)) as [Device];
+    await a.put(REF_A, fakeValue());
+    const left = [process.ppid, process.pid].map((pid) => join(a.dir, "records", tmpName(pid)));
+    for (const path of left) writeFileSync(path, "{partial");
     expect(await a.sync.syncNow()).toMatchObject({ status: "synced", problem: null });
-    expect((await remoteFiles()).filter((p) => p.endsWith(".tmp"))).toEqual([]);
-    expect(existsSync(mine)).toBe(true);
-    expect(await a.sync.syncNow()).toMatchObject({ status: "synced", problem: null }); // and they do not keep the run busy
+    expect(left.filter((path) => existsSync(path))).toEqual([]);
   });
 
   test("one left by a process that is gone is removed", async () => {
@@ -285,7 +316,7 @@ describe("temporary files of an interrupted write (D76 4)", () => {
     await a.put(REF_A, fakeValue());
     mkdirSync(join(a.dir, "devices"), { recursive: true });
     const folders = [dirname(a.dir), a.dir, join(a.dir, "records"), join(a.dir, "devices"), join(a.dir, ".git", "info")];
-    const kept = [tmpName(process.pid), tmpName(process.ppid), `.keyref-${gone.pid}-0123.tmp.txt`, `keyref-${gone.pid}-0123.tmp`];
+    const kept = [`.keyref-${gone.pid}-0123.tmp.txt`, `keyref-${gone.pid}-0123.tmp`];
     for (const folder of folders) for (const name of [tmpName(gone.pid), ...kept]) writeFileSync(join(folder, name), "{partial");
     await a.sync.syncNow();
     for (const folder of folders) {

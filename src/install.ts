@@ -29,6 +29,7 @@ export type InstallDeps = {
   setAutostart(on: boolean): Promise<void>;
   autostartOn(): Promise<boolean>; // whether login starts keyref now, so a failed install can leave it as it was
   secureDataDir(): Promise<unknown>; // makes the data folder, or refuses one that is not this user's, and closes it to others
+  secureDir(path: string, what: string): Promise<unknown>; // the same for one more folder
   restrict(path: string): Promise<void>; // closes one file or folder to others
   startDaemon(exe: string): Promise<void>; // starts the daemon of that exe and returns when the start has ended
   run: RunTool;
@@ -164,8 +165,7 @@ export async function install(deps: InstallDeps): Promise<InstallResult> {
   // First, so nobody else can change the exe between its making and its start (KEYREF_HOME may be a place others can write in).
   // The exe that is there may have rights of its own, and it stays when the swap fails. On macOS the mode of a private file has no right to run.
   await deps.secureDataDir();
-  await fsp.mkdir(appDir, { recursive: true });
-  await deps.restrict(appDir);
+  await deps.secureDir(appDir, "app folder");
   if (deps.platform === "win32" && (await exists(target))) await deps.restrict(target);
 
   const built = join(deps.repoRoot, "dist", exeName(deps.platform));

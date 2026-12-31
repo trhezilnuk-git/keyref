@@ -5,7 +5,7 @@ import { call } from "../src/client";
 import { install } from "../src/install";
 import { buildExe } from "../src/install-build";
 import { pidAliveNow, readLockInfo } from "../src/lock";
-import { autostartIsOn, dataDir, ensureDataDir, restrictAccess, runTool, setAutostart } from "../src/platform";
+import { autostartIsOn, dataDir, ensureDataDir, restrictAccess, runTool, secureDir, setAutostart } from "../src/platform";
 
 async function run(cmd: string[], cwd: string): Promise<void> {
   const proc = Bun.spawn(cmd, { cwd, stdout: "inherit", stderr: "inherit" });
@@ -48,6 +48,7 @@ async function main(): Promise<void> {
     setAutostart: (on) => setAutostart(on),
     autostartOn: () => autostartIsOn(),
     secureDataDir: ensureDataDir,
+    secureDir,
     restrict: restrictAccess,
     startDaemon,
     run: runTool,

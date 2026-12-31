@@ -6,7 +6,7 @@ import { delimiter, join } from "node:path";
 import { install, powershellAddToPath, type InstallDeps } from "../src/install";
 import { BUSY_TRIES } from "../src/retry";
 import type { LockInfo } from "../src/lock";
-import { ensureDataDir, restrictAccess, spawnCapture, type ToolName } from "../src/platform";
+import { ensureDataDir, restrictAccess, secureDir, spawnCapture, type ToolName } from "../src/platform";
 
 type Calls = string[];
 
@@ -54,6 +54,10 @@ function deps(calls: Calls, over: Partial<InstallDeps> = {}): InstallDeps {
     autostartOn: async () => true,
     startDaemon: async (exe) => void calls.push(`start:${exe}`),
     secureDataDir: async () => void calls.push("secure"),
+    secureDir: async (path) => {
+      calls.push(`secure:${path}`);
+      mkdirSync(path, { recursive: true });
+    },
     restrict: async (path) => void calls.push(`restrict:${path}`),
     run: async (tool: ToolName, args: readonly string[], env?: Readonly<Record<string, string | undefined>>) => {
       calls.push(`run:${tool}:${args.join(" ")}`, `env:${env?.KEYREF_APP_DIR}`);
@@ -392,7 +396,7 @@ describe("install", () => {
   test("the data folder and the app folder are closed to others before anything is built, stopped or put there", async () => {
     const calls: Calls = [];
     await install(deps(calls));
-    expect(calls.slice(0, 3)).toEqual(["secure", `restrict:${join(data, "app")}`, "build"]);
+    expect(calls.slice(0, 3)).toEqual(["secure", `secure:${join(data, "app")}`, "build"]);
   });
 
   test("on Windows the exe that is already there is closed to others too; on macOS that would take its right to run", async () => {
@@ -413,6 +417,14 @@ describe("install", () => {
     expect(err).toBe(refused);
     expect(calls).toEqual([]);
     expect(existsSync(join(data, "app"))).toBe(false);
+  });
+
+  test("an app folder that another user made stops the install before anything is built, stopped or put there", async () => {
+    const calls: Calls = [];
+    const refused = new Error("app folder is owned by another account");
+    const err: unknown = await install(deps(calls, { secureDir: () => Promise.reject(refused) })).catch((e: unknown) => e);
+    expect(err).toBe(refused);
+    expect(calls).toEqual(["secure"]);
   });
 
   test.skipIf(process.platform !== "win32")("with the real folder rights, an app folder and an exe that everyone could change belong to the user alone (Windows)", async () => {
@@ -440,6 +452,7 @@ describe("install", () => {
             await ensureDataDir();
             console.info(`[win-acl] after the data folder alone, others keep rights: app folder ${OTHERS.test(rightsOf(app))}, old exe ${OTHERS.test(rightsOf(exe))}`);
           },
+          secureDir,
           restrict: restrictAccess,
           build: async (out) => {
             for (const path of [data, app, exe]) expect(rightsOf(path)).not.toMatch(OTHERS); // the old exe, before the new one is made

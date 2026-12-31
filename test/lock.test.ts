@@ -38,6 +38,7 @@ function deps(over: Partial<LockDeps> = {}): Partial<LockDeps> {
   return {
     probe: async () => null,
     pidAlive: (pid) => pid === process.pid, // only this test process is alive
+    pidStartedAt: async () => 0, // and it began before every lock here
     now: clock.now,
     bootAt: () => BOOT,
     sleep: clock.sleep,
@@ -231,6 +232,26 @@ describe("acquireDaemonLock", () => {
     const waited = new Error("waited");
     const p = acquireDaemonLock(dir2, deps({ pidAlive: (pid) => pid === 4_000_004, sleep: async () => { throw waited; } }));
     await expect(p).rejects.toBe(waited);
+  });
+
+  // Windows gives the number of a process that ended to a new one soon: a daemon that was ended leaves its lock, and that number may live on.
+  test("a lock whose pid now belongs to a program that started later is taken; one that started before the lock is not", async () => {
+    for (const [later, expected] of [[1, "ok"], [0, "unavailable"], [-60_000, "unavailable"], [null, "unavailable"]] as const) {
+      const dir = tmp();
+      const { startedAt } = writeLock(dir);
+      const code = await codeOf(acquireDaemonLock(dir, deps({ pidAlive: () => true, pidStartedAt: async () => (later === null ? null : startedAt + later) })));
+      expect({ later, code }).toEqual({ later, code: expected });
+    }
+  });
+
+  test("a takeover file whose pid now belongs to a program that started later is removed", async () => {
+    const dir = tmp();
+    writeLock(dir);
+    writeFileSync(takeoverPath(dir), JSON.stringify({ pid: 4_000_006 }));
+    const clock = fakeClock();
+    const over = { now: clock.now, sleep: clock.sleep, pidAlive: (pid: number) => pid === 4_000_006, pidStartedAt: async () => Date.now() + 1_000 };
+    expect(await codeOf(acquireDaemonLock(dir, deps(over)))).toBe("ok");
+    expect(existsSync(takeoverPath(dir))).toBe(false);
   });
 
   test("gives up with unavailable after 15 s of waiting", async () => {

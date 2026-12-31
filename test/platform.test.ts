@@ -26,7 +26,9 @@ import {
   isSameTrustee,
   readIpcEndpoint,
   openBrowser,
+  processStartedAt,
   restrictAccess,
+  secureDir,
   setAutostart,
   windowsAutostartCommand,
   autostartIsOn,
@@ -267,6 +269,24 @@ describe("readIpcEndpoint and createIpcPath", () => {
     expect(second.key.equals(first.key)).toBe(false);
     expect(readIpcEndpoint()?.key.equals(second.key)).toBe(true);
     if (process.platform === "win32") expect(second.path).not.toBe(first.path);
+  });
+
+  test.skipIf(typeof process.getuid !== "function" || process.getuid() === 0)("secureDir refuses a folder of another user and names it", async () => {
+    await expect(secureDir("/usr", "app folder")).rejects.toMatchObject({ code: "io", message: "app folder is not a plain directory owned by the current user" });
+  });
+
+  test("processStartedAt tells when a process began, and null when there is none", async () => {
+    const before = Date.now();
+    const child = Bun.spawn([process.execPath, "-e", "await Bun.stdin.text()"], { stdin: "pipe" });
+    try {
+      const started = (await processStartedAt(child.pid)) ?? 0;
+      expect(started).toBeGreaterThanOrEqual(before - 1_000); // ps knows whole seconds
+      expect(started).toBeLessThanOrEqual(Date.now());
+    } finally {
+      child.kill();
+      await child.exited;
+    }
+    expect(await processStartedAt(child.pid)).toBeNull();
   });
 
   test("createIpcPath restricts ipc-name to the current user", async () => {
