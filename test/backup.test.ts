@@ -1,0 +1,304 @@
+// The file backup of a whole computer (design 5.8): real core, real sync, real git, a stand-in for the external disk.
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import * as fsp from "node:fs/promises";
+import { join } from "node:path";
+import { openBackupFile } from "../src/backup-file";
+import { restorePendingPath, readBackup, type BackupFile } from "../src/state-files";
+import { makeBackupWorld, ref, type BackupWorld, type Computer } from "./helpers/backup-world";
+import { fakeValue, makeFixture, PASSWORD, type Fixture } from "./helpers/core-fixture";
+import { fakeDisk, type FakeDisk } from "./helpers/fake-disk";
+import { findLeaks, needlesOf } from "./helpers/leak-scan";
+
+setDefaultTimeout(60_000);
+const MINUTE = 60_000;
+let fx: Fixture & { dispose(): void };
+let world: BackupWorld;
+let a: Computer;
+let disk: FakeDisk;
+beforeAll(async () => void (fx = await makeFixture()));
+afterAll(() => fx.dispose());
+beforeEach(async () => {
+  world = await makeBackupWorld(fx);
+  disk = fakeDisk(world.root);
+  world.places.push({ name: "USB", path: disk.path, freeBytes: 1 });
+  a = await world.computer("a");
+  await a.backup.tick(); // sees that it is unlocked: what comes after is an ordinary change
+});
+afterEach(() => world.dispose());
+
+const folder = (): string => join(disk.path, "keyref-backup");
+const files = (): string[] => readdirSync(folder()).filter((n) => n.endsWith(".krbak")).sort();
+const state = async (c: Computer = a): Promise<BackupFile> => (await readBackup(c.home)) as BackupFile;
+const check = (path: string): ReturnType<typeof openBackupFile> => openBackupFile(path, { vaultId: fx.vaultId, keysFor: () => fx.keys }, null);
+const commit = async (c: Computer = a): Promise<void> => void (await c.sync.syncNow());
+const minutes = async (n: number, c: Computer = a): Promise<void> => {
+  for (let i = 0; i < n * 6; i++) {
+    c.clock.advance(MINUTE / 6);
+    await c.backup.tick();
+  }
+};
+
+test("TC-040 a backup now: the file is there, passes every check and holds the last change", async () => {
+  await a.backup.setFolder(disk.path, false);
+  await a.put(ref("a"), fakeValue()); // not committed yet
+  const { file, at } = await a.backup.now();
+  expect(files()).toEqual([file]);
+  expect(file).toMatch(new RegExp(`^keyref-backup-${fx.vaultId.slice(0, 8)}-${a.deviceId.slice(0, 8)}-20261230-060000Z\\.krbak$`));
+  const head = (await a.git("rev-parse", "HEAD")).trim();
+  expect((await check(join(folder(), file))).header.head).toBe(head);
+  expect(await a.git("status", "--porcelain")).toBe("");
+  expect(await state()).toMatchObject({ lastOkAt: at, lastHead: head, lastFile: file, lastError: null, pendingSince: null });
+});
+
+test("TC-040 by itself: 60 seconds after the last change, at the latest 5 minutes after the first, and not again without one", async () => {
+  await a.backup.setFolder(disk.path, false);
+  await a.backup.now();
+  await a.put(ref("a"), fakeValue());
+  await commit();
+  await minutes(0.5);
+  expect(files()).toHaveLength(1);
+  expect((await state()).pendingSince).not.toBeNull();
+  await minutes(1);
+  expect(files()).toHaveLength(2);
+  await minutes(20);
+  expect(files()).toHaveLength(2);
+  for (let i = 0; i < 12; i++) {
+    await a.put(ref("a"), fakeValue()); // a change every half minute
+    await commit();
+    await minutes(0.5);
+  }
+  expect(files()).toHaveLength(3);
+});
+
+test("what waited while the computer was locked is backed up as soon as it is unlocked", async () => {
+  await a.backup.setFolder(disk.path, false);
+  await a.backup.now();
+  await a.put(ref("a"), fakeValue());
+  await commit();
+  a.core.lock();
+  await minutes(10);
+  expect(files()).toHaveLength(1);
+  await a.core.unlock(PASSWORD);
+  await a.backup.tick();
+  expect(files()).toHaveLength(2);
+});
+
+test("TC-041 no plain value, password, initial key or settings file of this computer in a backup", async () => {
+  const values = [fakeValue(), fakeValue(), fakeValue()];
+  await a.put(ref("a"), values[0] as string, { description: `note ${values[2]}` });
+  await commit();
+  await a.put(ref("a"), values[1] as string);
+  await a.backup.setFolder(disk.path, false);
+  const { file } = await a.backup.now();
+  const path = join(folder(), file);
+  const bundle = join(world.root, "x.bundle");
+  await openBackupFile(path, { vaultId: fx.vaultId, keysFor: () => fx.keys }, bundle);
+  // The bundle is packed, so every file it holds, old ones included, is taken out and searched as well.
+  const out = join(world.root, "x.git");
+  await a.git("clone", "--quiet", "--mirror", bundle, out);
+  const inside = (...args: string[]): Promise<string> => a.git("--git-dir", out, ...args);
+  const ids = (await inside("cat-file", "--batch-all-objects", "--batch-check=%(objectname) %(objecttype)")).trim().split("\n");
+  const blobs = await Promise.all(ids.filter((l) => l.endsWith(" blob")).map((l) => inside("cat-file", "blob", l.split(" ")[0] as string)));
+  const commits = await inside("log", "--all", "--format=%H %s %an %ae");
+  const names = (await inside("log", "--all", "--name-only", "--format=")).split("\n").filter((l) => l !== "");
+  const device = JSON.parse(readFileSync(join(a.home, "device.json"), "utf8")) as { wrapped: { ciphertext: string } };
+  const needles = needlesOf([
+    ...values.map((value, i) => ({ label: `value ${i}`, value })),
+    { label: "password", value: PASSWORD },
+    { label: "initial key", value: fx.initialKey },
+    { label: "record key", value: fx.keys.record },
+    { label: "wrapped key", value: device.wrapped.ciphertext },
+    { label: "folder", value: a.home },
+  ]);
+  expect(blobs.length).toBeGreaterThan(4);
+  for (const [name, bytes] of [["file", readFileSync(path)], ["objects", Buffer.from(blobs.join("\n"))], ["commits", Buffer.from(commits)]] as const) expect(findLeaks(name, bytes, needles)).toEqual([]);
+  expect([...new Set(names.map((l) => l.replace(/[0-9a-f-]{36,64}/, "*")))].sort()).toEqual([".gitattributes", "devices/*.json", "records/*.json", "vault.json"]);
+});
+
+test("TC-042 two computers in one folder: five files each, and neither touches the other's or anything else", async () => {
+  await a.put(ref("a"), fakeValue());
+  await commit();
+  const b = await world.computer("b", { from: a, start: Date.parse("2026-12-30T05:30:00.000Z") });
+  await a.backup.setFolder(disk.path, false);
+  await b.backup.setFolder(disk.path, false);
+  const other = ["keyref-backup-00000000-11111111-20200101-000000Z.krbak", "notes.txt", `keyref-backup-${fx.vaultId.slice(0, 8)}-${a.deviceId.slice(0, 8)}-old.krbak`];
+  for (const name of other) writeFileSync(join(folder(), name), "x");
+  const first = await b.backup.now();
+  for (let i = 0; i < 6; i++) {
+    a.clock.advance(MINUTE);
+    await a.backup.now();
+  }
+  expect(files()).toContain(first.file);
+  for (let i = 0; i < 5; i++) {
+    b.clock.advance(MINUTE);
+    await b.backup.now();
+  }
+  const of = (c: Computer): string[] => files().filter((n) => n.includes(`-${c.deviceId.slice(0, 8)}-2026`));
+  expect([of(a).length, of(b).length]).toEqual([5, 5]);
+  for (const name of [...of(a), ...of(b)]) await check(join(folder(), name));
+  for (const name of other) expect(readFileSync(join(folder(), name), "utf8")).toBe("x");
+});
+
+test("two backups in one second, and a clock that was set back: the new file is never the one that goes", async () => {
+  await a.backup.setFolder(disk.path, false);
+  const made = new Set<string>();
+  for (let i = 0; i < 6; i++) made.add((await a.backup.now()).file);
+  expect(made.size).toBe(6);
+  a.clock.advance(-48 * 60 * MINUTE);
+  const { file } = await a.backup.now();
+  expect(files()).toContain(file);
+  expect(files()).toHaveLength(5);
+});
+
+describe("TC-043 the disk", () => {
+  test("pulled out: nothing is written elsewhere, and it is backed up when it is back", async () => {
+    await a.backup.setFolder(disk.path, false);
+    await a.backup.now();
+    await a.put(ref("a"), fakeValue());
+    await commit();
+    disk.unplug();
+    await expect(a.backup.now()).rejects.toMatchObject({ code: "unavailable", reason: "folder-missing" });
+    await minutes(30);
+    expect(readdirSync(join(world.root, "Volumes"))).toEqual([]);
+    const waiting = await state();
+    expect(waiting).toMatchObject({ lastError: "folder-missing" });
+    expect(waiting.lastFile).not.toBeNull(); // the last good one is still named
+    disk.plug();
+    await minutes(11);
+    expect(files()).toHaveLength(2);
+    expect(await state()).toMatchObject({ lastError: null, pendingSince: null });
+  });
+  test("another disk with the same name is not written to", async () => {
+    await a.backup.setFolder(disk.path, false);
+    disk.replace();
+    await expect(a.backup.now()).rejects.toMatchObject({ reason: "folder-missing" });
+    expect(readdirSync(disk.path)).toEqual([]);
+    await fsp.mkdir(folder());
+    await expect(a.backup.now()).rejects.toMatchObject({ reason: "folder-missing" });
+    expect(readdirSync(folder())).toEqual([]);
+  });
+  test("seven days away: the time of the first change that waits stays", async () => {
+    await a.backup.setFolder(disk.path, false);
+    await a.backup.now();
+    await a.put(ref("a"), fakeValue());
+    await commit();
+    disk.unplug();
+    await minutes(1);
+    const { pendingSince } = await state();
+    for (let day = 0; day < 8; day++) {
+      a.clock.advance(24 * 60 * MINUTE);
+      await a.put(ref("a"), fakeValue());
+      await commit();
+      await a.backup.tick();
+    }
+    expect((await state()).pendingSince).toBe(pendingSince as string);
+    expect(a.clock.now() - Date.parse(pendingSince as string)).toBeGreaterThan(7 * 24 * 60 * MINUTE);
+  });
+  test("pulled out in the middle of the write: folder-missing, and the vault as it was", async () => {
+    await a.backup.setFolder(disk.path, false);
+    const before = a.files();
+    a.hook.current = async (args) => {
+      if (args[0] === "bundle" && args[1] === "list-heads") disk.unplug();
+      return null;
+    };
+    await expect(a.backup.now()).rejects.toMatchObject({ reason: "folder-missing" });
+    expect(readdirSync(join(world.root, "Volumes"))).toEqual([]);
+    expect(a.files()).toEqual(before);
+  });
+});
+
+describe("a backup that fails", () => {
+  test("keeps the files that are there, says why, and is tried again after ten minutes, not before", async () => {
+    await a.backup.setFolder(disk.path, false);
+    const { file } = await a.backup.now();
+    await a.put(ref("a"), fakeValue());
+    await commit();
+    a.hook.current = async (args) => (args[0] === "bundle" ? { code: 128, stdout: "", stderr: "fatal: write error: No space left on device" } : null);
+    await minutes(2);
+    expect(files()).toEqual([file]);
+    expect(await state()).toMatchObject({ lastError: "no-space", lastFile: file });
+    a.hook.current = null;
+    await minutes(8);
+    expect(files()).toHaveLength(1);
+    await minutes(2);
+    expect(files()).toHaveLength(2);
+  });
+  test("a backup that was asked for and failed is made good later, though nothing changed, and counts no days", async () => {
+    await a.backup.setFolder(disk.path, false);
+    await a.backup.now();
+    disk.unplug();
+    await expect(a.backup.now()).rejects.toMatchObject({ reason: "folder-missing" });
+    disk.plug();
+    await minutes(5);
+    expect(await state()).toMatchObject({ lastError: "folder-missing", pendingSince: null });
+    await minutes(7);
+    expect(await state()).toMatchObject({ lastError: null, pendingSince: null });
+  });
+  test("too-big is tried again only after a change", async () => {
+    await a.backup.setFolder(disk.path, false);
+    a.hook.current = async (args) => {
+      if (args[0] !== "bundle" || args[1] !== "create") return null;
+      await fsp.writeFile(String(args[3]), "");
+      await fsp.truncate(String(args[3]), 256 * 1024 * 1024 + 1);
+      return { code: 0, stdout: "", stderr: "" };
+    };
+    await minutes(2);
+    expect(await state()).toMatchObject({ lastError: "too-big" });
+    const tries = (): number => a.calls.filter((c) => c[0] === "bundle" && c[1] === "create").length;
+    const before = tries();
+    await minutes(60);
+    expect(tries()).toBe(before);
+    await a.put(ref("a"), fakeValue());
+    await commit();
+    await minutes(2);
+    expect(tries()).toBe(before + 1);
+  });
+  test("what a write that was cut left on the disk goes with the next one", async () => {
+    await a.backup.setFolder(disk.path, false);
+    const { file } = await a.backup.now();
+    const left = join(folder(), `${file}.0123456789abcdef.part`);
+    const theirs = join(folder(), `keyref-backup-${fx.vaultId.slice(0, 8)}-22222222-20261230-060000Z.krbak.0123456789abcdef.part`);
+    for (const path of [left, theirs]) writeFileSync(path, "half");
+    await a.backup.now();
+    expect([await Bun.file(left).exists(), await Bun.file(theirs).exists()]).toEqual([false, true]);
+  });
+});
+
+describe("the folder and what the screen gets", () => {
+  test("off: no more backups, and the files stay", async () => {
+    await a.backup.setFolder(disk.path, false);
+    const { file } = await a.backup.now();
+    await a.backup.off();
+    expect(await readBackup(a.home)).toBeNull();
+    await expect(a.backup.now()).rejects.toMatchObject({ code: "bad_request", reason: "not-set" });
+    await a.put(ref("a"), fakeValue());
+    await commit();
+    await minutes(10);
+    expect(files()).toEqual([file]);
+  });
+  test("the state: folder, last file with its size, disks, and whether a restore waits", async () => {
+    expect(await a.backup.status()).toEqual({ folder: null, places: world.places, restorePending: false });
+    await a.backup.setFolder(disk.path, false);
+    const { file, at } = await a.backup.now();
+    writeFileSync(restorePendingPath(a.home), "{}");
+    const shown = await a.backup.status();
+    expect(shown).toMatchObject({ folder: { dir: folder(), cloud: false, lastOkAt: at, lastFile: file, lastError: null }, restorePending: true });
+    expect(shown.folder?.lastBytes).toBe((await fsp.stat(join(folder(), file))).size);
+    expect(Object.keys(shown.folder ?? {})).not.toContain("folderId");
+  });
+  test("a cloud folder without a yes changes nothing", async () => {
+    const cloud = join(world.root, "user", "Dropbox");
+    await fsp.mkdir(cloud);
+    await expect(a.backup.setFolder(cloud, false)).rejects.toMatchObject({ reason: "cloud" });
+    expect(await readBackup(a.home)).toBeNull();
+    await a.backup.setFolder(cloud, true);
+    expect(await state()).toMatchObject({ cloud: true });
+  });
+  test("locked: no backup", async () => {
+    await a.backup.setFolder(disk.path, false);
+    a.core.lock();
+    await expect(a.backup.now()).rejects.toMatchObject({ code: "locked" });
+    expect(files()).toEqual([]);
+  });
+});

@@ -1,0 +1,348 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { install, powershellAddToPath, type InstallDeps } from "../src/install";
+import { BUSY_TRIES } from "../src/retry";
+import type { LockInfo } from "../src/lock";
+import type { ToolName } from "../src/platform";
+
+type Calls = string[];
+
+let root: string;
+let data: string;
+let home: string;
+let repo: string;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "keyref-install-"));
+  data = join(root, "data");
+  home = join(root, "home");
+  repo = join(root, "repo");
+  mkdirSync(data, { recursive: true });
+  mkdirSync(home, { recursive: true });
+  mkdirSync(repo, { recursive: true });
+});
+
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+function lockOf(pid: number, nonce = "n1"): LockInfo {
+  return { pid, nonce, startedAt: 1, bootAt: 1 };
+}
+
+// A fake world: records every side effect in `calls`; nothing touches the real machine.
+function deps(calls: Calls, over: Partial<InstallDeps> = {}): InstallDeps {
+  return {
+    repoRoot: repo,
+    dataDir: data,
+    home,
+    platform: "darwin",
+    build: async (out) => {
+      calls.push("build");
+      mkdirSync(join(out, ".."), { recursive: true });
+      writeFileSync(out, "binary-v2");
+    },
+    sign: async () => void calls.push("sign"),
+    probeInstance: async () => null,
+    readLock: async () => null,
+    killPid: (pid) => void calls.push(`kill:${pid}`),
+    pidAlive: () => false,
+    setAutostart: async (on) => void calls.push(`autostart:${on}`),
+    autostartOn: async () => true,
+    startDaemon: async (exe) => void calls.push(`start:${exe}`),
+    run: async (tool: ToolName, args: readonly string[]) => {
+      calls.push(`run:${tool}:${args.join(" ")}`);
+      return { code: 0, stdout: "", stderr: "" };
+    },
+    sleep: async () => {},
+    retry: { tries: 3, stepMs: 0, sleep: async () => {} },
+    ...over,
+  };
+}
+
+function snapshotData(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const name of readdirSync(data)) {
+    if (name === "app") continue;
+    out[name] = readFileSync(join(data, name), "utf8");
+  }
+  return out;
+}
+
+describe("install", () => {
+  test("builds, signs on macOS, installs the exe and writes the checkout pointer", async () => {
+    const calls: Calls = [];
+    await install(deps(calls));
+    expect(readFileSync(join(data, "app", "keyref"), "utf8")).toBe("binary-v2");
+    expect(readFileSync(join(data, "app", "checkout"), "utf8")).toBe(repo);
+    expect(calls.indexOf("sign")).toBeGreaterThan(calls.indexOf("build"));
+    // Windows has no execute bit: only a POSIX file system can show it.
+    if (process.platform !== "win32") expect((lstatSync(join(data, "app", "keyref")).mode & 0o111) !== 0).toBe(true);
+  });
+
+  test("does not sign on Windows and names the exe keyref.exe", async () => {
+    const calls: Calls = [];
+    await install(deps(calls, { platform: "win32" }));
+    expect(calls).not.toContain("sign");
+    expect(existsSync(join(data, "app", "keyref.exe"))).toBe(true);
+  });
+
+  test("autostart is switched off before the exe is replaced and on afterwards", async () => {
+    const calls: Calls = [];
+    await install(deps(calls));
+    expect(calls.filter((c) => c.startsWith("autostart"))).toEqual(["autostart:false", "autostart:true"]);
+    expect(calls.indexOf("autostart:false")).toBeLessThan(calls.indexOf("autostart:true"));
+  });
+
+  test("reinstall leaves data files untouched", async () => {
+    writeFileSync(join(data, "device.json"), "device-secret-bytes");
+    writeFileSync(join(data, "web-access.key"), "access-key-bytes");
+    const before = snapshotData();
+    const calls: Calls = [];
+    await install(deps(calls));
+    await install(deps(calls));
+    expect(snapshotData()).toEqual(before);
+  });
+
+  test("kills the daemon only when the answering instance equals the lock nonce", async () => {
+    const calls: Calls = [];
+    let alive = true;
+    const result = await install(
+      deps(calls, {
+        probeInstance: async () => "n1",
+        readLock: async () => lockOf(4242),
+        killPid: (pid) => {
+          calls.push(`kill:${pid}`);
+          alive = false;
+        },
+        pidAlive: () => alive,
+      }),
+    );
+    expect(calls).toContain("kill:4242");
+    expect(calls.indexOf("kill:4242")).toBeLessThan(calls.indexOf("autostart:false"));
+    expect(result.notes[0]).toBe("stopped the running daemon (pid 4242) to replace the app");
+  });
+
+  test("does not kill a pid from a stale lock or a mismatching instance", async () => {
+    const calls: Calls = [];
+    await install(deps(calls, { probeInstance: async () => "other", readLock: async () => lockOf(4242) }));
+    await install(deps(calls, { probeInstance: async () => null, readLock: async () => lockOf(4242) }));
+    await install(deps(calls, { probeInstance: async () => "n1", readLock: async () => null }));
+    expect(calls.some((c) => c.startsWith("kill:"))).toBe(false);
+  });
+
+  test("throws when the daemon does not end, and replaces nothing", async () => {
+    const calls: Calls = [];
+    mkdirSync(join(data, "app"));
+    writeFileSync(join(data, "app", "keyref"), "binary-v1");
+    await expect(
+      install(deps(calls, { probeInstance: async () => "n1", readLock: async () => lockOf(7), pidAlive: () => true, stopWaitMs: 0 })),
+    ).rejects.toThrow(/daemon did not end/);
+    expect(readFileSync(join(data, "app", "keyref"), "utf8")).toBe("binary-v1");
+    expect(calls).not.toContain("autostart:false");
+  });
+
+  test("retries EBUSY on the swap and succeeds once the file is free", async () => {
+    const calls: Calls = [];
+    let busy = 2;
+    await install(
+      deps(calls, {
+        replaceFile: async (from, to) => {
+          if (busy-- > 0) throw Object.assign(new Error("busy"), { code: "EBUSY" });
+          const { renameSync } = await import("node:fs");
+          renameSync(from, to);
+        },
+      }),
+    );
+    expect(readFileSync(join(data, "app", "keyref"), "utf8")).toBe("binary-v2");
+    expect(busy).toBe(-1);
+  });
+
+  // D101: on Windows the exe of a daemon that has just ended can stay in use for a moment (EPERM or EACCES on rename).
+  test("retries EPERM and EACCES on the swap and succeeds once the file is free", async () => {
+    const calls: Calls = [];
+    const codes = ["EPERM", "EACCES"];
+    await install(
+      deps(calls, {
+        platform: "win32",
+        replaceFile: async (from, to) => {
+          const code = codes.shift();
+          if (code !== undefined) throw Object.assign(new Error(code), { code });
+          const { renameSync } = await import("node:fs");
+          renameSync(from, to);
+        },
+      }),
+    );
+    expect(readFileSync(join(data, "app", "keyref.exe"), "utf8")).toBe("binary-v2");
+    expect(codes).toEqual([]);
+  });
+
+  test("does not retry other swap errors", async () => {
+    const calls: Calls = [];
+    let tries = 0;
+    const failing = deps(calls, {
+      replaceFile: async () => {
+        tries += 1;
+        throw Object.assign(new Error("gone"), { code: "ENOENT" });
+      },
+    });
+    await expect(install(failing)).rejects.toThrow(/ENOENT/);
+    expect(tries).toBe(1);
+  });
+
+  test("at the limit keeps the old exe, starts the stopped daemon again, says what to do and leaves no .new- file", async () => {
+    const calls: Calls = [];
+    mkdirSync(join(data, "app"));
+    writeFileSync(join(data, "app", "keyref"), "binary-v1");
+    let alive = true;
+    const original = Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+    const err: unknown = await install(
+      deps(calls, {
+        probeInstance: async () => "n1",
+        readLock: async () => lockOf(4242),
+        killPid: () => void (alive = false),
+        pidAlive: () => alive,
+        replaceFile: async () => {
+          throw original;
+        },
+      }),
+    ).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    const message = (err as Error).message;
+    expect(message).toContain("(EPERM: operation not permitted)");
+    expect(message).toContain("daemon pid 4242 had ended");
+    expect(message).toMatch(/kept.*run the installer again/s);
+    expect((err as Error).cause).toBe(original);
+    expect(readFileSync(join(data, "app", "keyref"), "utf8")).toBe("binary-v1");
+    expect(readdirSync(join(data, "app")).filter((n) => n.includes(".new-"))).toEqual([]);
+    expect(calls).toContain("autostart:true"); // the old exe still starts at login
+    expect(calls).toContain(`start:${join(data, "app", "keyref")}`);
+  });
+
+  test("a failed swap leaves autostart off for someone who had it off", async () => {
+    const calls: Calls = [];
+    mkdirSync(join(data, "app"));
+    writeFileSync(join(data, "app", "keyref"), "binary-v1");
+    const failing = deps(calls, {
+      autostartOn: async () => false,
+      replaceFile: async () => {
+        throw Object.assign(new Error("busy"), { code: "EBUSY" });
+      },
+    });
+    await expect(install(failing)).rejects.toThrow(/kept/);
+    expect(calls).not.toContain("autostart:true");
+  });
+
+  // L2 and the SWAP_TRIES default: 200 tries (20 s) on Windows only; elsewhere the usual busy retry (EACCES is not busy).
+  test("Windows retries a busy exe 200 times; macOS keeps the usual retry and does not retry EACCES", async () => {
+    const attempts = async (platform: NodeJS.Platform, code: string): Promise<number> => {
+      let n = 0;
+      const failing = deps([], {
+        platform,
+        retry: { stepMs: 0, sleep: async () => {} },
+        replaceFile: async () => {
+          n += 1;
+          throw Object.assign(new Error(code), { code });
+        },
+      });
+      await install(failing).catch(() => {});
+      return n;
+    };
+    expect(await attempts("win32", "EPERM")).toBe(200);
+    expect(await attempts("win32", "EACCES")).toBe(200);
+    expect(await attempts("darwin", "EPERM")).toBe(BUSY_TRIES);
+    expect(await attempts("darwin", "EACCES")).toBe(1);
+  });
+
+  // L3: an install that was cut off (Ctrl-C during the retry) leaves its staged exe; only those files are removed.
+  test("install removes only the staged exe files an earlier cut-off install left", async () => {
+    for (const platform of ["darwin", "win32"] as const) {
+      rmSync(join(data, "app"), { recursive: true, force: true });
+      mkdirSync(join(data, "app"));
+      const exe = platform === "win32" ? "keyref.exe" : "keyref";
+      const left = [`${exe}.new-0123456789ab`, `${exe}.new-a1b2c3d4e5f6`];
+      const kept = [`${exe}.new-notes`, `other.new-0123456789ab`, "readme.txt", `${exe}.new-0123456789ab.bak`];
+      for (const name of [...left, ...kept]) writeFileSync(join(data, "app", name), "x");
+      await install(deps([], { platform }));
+      const now = readdirSync(join(data, "app"));
+      for (const name of left) expect(now).not.toContain(name);
+      for (const name of kept) expect(now).toContain(name);
+    }
+  });
+
+  test("a failed swap starts no daemon when none was running before", async () => {
+    const calls: Calls = [];
+    mkdirSync(join(data, "app"));
+    writeFileSync(join(data, "app", "keyref"), "binary-v1");
+    const failing = deps(calls, {
+      replaceFile: async () => {
+        throw Object.assign(new Error("busy"), { code: "EBUSY" });
+      },
+    });
+    await expect(install(failing)).rejects.toThrow(/no running daemon answered/);
+    expect(calls.some((c) => c.startsWith("start:"))).toBe(false);
+  });
+
+  test("macOS links ~/.local/bin/keyref to the app exe", async () => {
+    const calls: Calls = [];
+    const result = await install(deps(calls));
+    const link = join(home, ".local", "bin", "keyref");
+    expect(readlinkSync(link)).toBe(join(data, "app", "keyref"));
+    expect(result.notes.join("\n")).toContain(link);
+  });
+
+  test("macOS link is idempotent and repoints a link to an old app exe", async () => {
+    const calls: Calls = [];
+    const bin = join(home, ".local", "bin");
+    mkdirSync(bin, { recursive: true });
+    symlinkSync(join(root, "old", "app", "keyref"), join(bin, "keyref"));
+    await install(deps(calls));
+    expect(readlinkSync(join(bin, "keyref"))).toBe(join(data, "app", "keyref"));
+    await install(deps(calls));
+    expect(readlinkSync(join(bin, "keyref"))).toBe(join(data, "app", "keyref"));
+  });
+
+  test("macOS never replaces a foreign regular file at the link path", async () => {
+    const calls: Calls = [];
+    const bin = join(home, ".local", "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "keyref"), "someone else's program");
+    chmodSync(join(bin, "keyref"), 0o755);
+    const result = await install(deps(calls));
+    expect(readFileSync(join(bin, "keyref"), "utf8")).toBe("someone else's program");
+    expect(result.notes.join("\n")).toContain("already exists");
+  });
+
+  test("macOS prints a hint when ~/.local/bin is not on PATH", async () => {
+    const calls: Calls = [];
+    const off = await install(deps(calls, { pathEnv: ["/usr/bin", "/bin"].join(delimiter) }));
+    expect(off.notes.join("\n")).toContain("not on your PATH");
+    const on = await install(deps(calls, { pathEnv: ["/usr/bin", join(home, ".local", "bin")].join(delimiter) }));
+    expect(on.notes.join("\n")).not.toContain("not on your PATH");
+  });
+
+  test("Windows adds the app folder to the user PATH through powershell", async () => {
+    const calls: Calls = [];
+    await install(deps(calls, { platform: "win32" }));
+    const ps = calls.find((c) => c.startsWith("run:powershell:"));
+    expect(ps).toBeDefined();
+    expect(ps).toContain(join(data, "app"));
+    expect(existsSync(join(home, ".local", "bin", "keyref"))).toBe(false);
+  });
+
+  test("a failing Windows PATH step is reported, not fatal", async () => {
+    const calls: Calls = [];
+    const result = await install(
+      deps(calls, { platform: "win32", run: async () => ({ code: 1, stdout: "", stderr: "denied" }) }),
+    );
+    expect(result.notes.join("\n")).toContain("PATH");
+  });
+
+  test("powershellAddToPath doubles single quotes in the folder name", () => {
+    const script = powershellAddToPath("C:\\Users\\O'Neil\\AppData\\Local\\keyref\\app");
+    expect(script).toContain("'C:\\Users\\O''Neil\\AppData\\Local\\keyref\\app'");
+    expect(script).toContain("SetEnvironmentVariable('Path'");
+  });
+});

@@ -1,0 +1,121 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  # A draft pull request costs no minutes: the run starts when it is marked ready for review (D112).
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+# CI runs on Windows only (D112): macOS is checked on the developer's machine with `bun run check:mac`.
+# A new push to a branch or pull request cancels the run still going for the same one: the old run only costs minutes. No test
+# is dropped: the newest run runs all of them. A run on main is never cancelled, so every commit on main has a finished result.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+# The test files are split into shards that run at the same time, each on its own machine (D89). Which files go into which
+# shard is computed from the files under test/ by scripts/ci-shards.ts, and test/ci-shards.test.ts checks that no file is
+# missing or twice. A shard of one machine runs its files one after the other (the daemon port 47653 is shared).
+jobs:
+  # Typecheck and the compiled-binary smoke run: they do not wait for the tests and the tests do not wait for them.
+  check:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    name: check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.3.12
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Typecheck
+        run: bunx tsc --noEmit
+
+      - name: Build and run compiled binary (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          bun build --compile test/risk/mcp-compile-entry.ts --outfile dist/keyref-risk.exe
+          ./dist/keyref-risk.exe
+
+  test:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    name: test (${{ matrix.os }} ${{ matrix.shard }}/${{ matrix.shards }})
+    strategy:
+      # one failing shard must not stop the others: every failure shows in one run
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, shard: 1, shards: 5 }
+          - { os: windows-latest, shard: 2, shards: 5 }
+          - { os: windows-latest, shard: 3, shards: 5 }
+          - { os: windows-latest, shard: 4, shards: 5 }
+          - { os: windows-latest, shard: 5, shards: 5 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.3.12
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      # Prints the coverage of this shard's files only: there is no coverage threshold to keep, so no report is merged.
+      - name: Test (shard ${{ matrix.shard }} of ${{ matrix.shards }})
+        run: bun scripts/ci-shards.ts run ${{ matrix.shard }} ${{ matrix.shards }}
+
+  # Does not wait for the tests (no `needs`). Real install, twice, into a temp data folder and a temp HOME (never a user's
+  # folders; the script refuses to run unless GITHUB_ACTIONS=true and RUNNER_TEMP are set). Checks `keyref status` found
+  # by name in a new shell and that the data files stay the same.
+  install-check:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    name: install-check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.3.12
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Install, reinstall with the daemon running, check the command
+        timeout-minutes: 6
+        shell: bash
+        run: bun scripts/ci-install-check.ts

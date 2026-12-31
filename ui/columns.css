@@ -1,0 +1,224 @@
+/* Three columns. The page itself does not scroll; each column does. */
+body {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+}
+
+.cols {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 14rem 22rem minmax(29rem, 1fr);
+}
+
+.col {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.menu {
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+  padding: 0.75rem 0.5rem;
+}
+
+.menu a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.7rem;
+  border-radius: 6px;
+  color: var(--ink);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.menu a[aria-current="page"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.listpane {
+  border-right: 1px solid var(--line);
+  padding: 1rem 0.9rem 2rem;
+}
+
+.detail {
+  padding: 1.25rem 1.5rem 2.5rem;
+  background: var(--raised, var(--surface));
+}
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.rows > li > button,
+.rows > li > a,
+.rowbtn {
+  display: grid;
+  gap: 0.15rem;
+  width: 100%;
+  text-align: left;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--raised, var(--surface));
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  font: inherit;
+}
+
+.rowbtn .t {
+  font-weight: 650;
+}
+
+.rowbtn .s {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+/* the one loud thing: a stand-in key reads like a keycap, set in the fixed-width font (D62) */
+.rowbtn .ref {
+  justify-self: start;
+  max-width: 100%;
+  margin-top: 0.125rem;
+  padding: 0.0625rem 0.5rem;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+}
+
+.rows [aria-selected="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.back {
+  display: none;
+  margin-bottom: 0.75rem;
+}
+
+.menu-back {
+  display: none;
+}
+
+/* The unlocked app is three columns. Lock, setup and the check use the middle pane only. */
+body[data-cols="3"] .cols {
+  display: grid;
+}
+
+body[data-pane="single"] .cols,
+body:not([data-cols]) .cols {
+  display: block;
+}
+
+body[data-pane="single"] .menu,
+body:not([data-cols]) .menu,
+body[data-pane="single"] .detail,
+body:not([data-cols]) .detail {
+  display: none;
+}
+
+.listpane h1,
+.detail h2 {
+  margin-top: 0;
+}
+
+.detail .actions,
+.detail .slip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.detail .actions + .hint {
+  margin: 0.5rem 0 1rem;
+}
+
+.detail .preview-group + .panel {
+  margin-top: 1rem;
+}
+
+.keycheck-band {
+  flex: none;
+}
+
+/* 768–1199: menu plus one pane. A chosen item hides the list; List returns to it. */
+@media (max-width: 1199px) {
+  .cols {
+    grid-template-columns: 14rem minmax(0, 1fr);
+  }
+
+  body[data-pane="detail"] .listpane,
+  body[data-pane="list"] .detail {
+    display: none;
+  }
+
+  .back {
+    display: inline-flex;
+  }
+}
+
+/* Below 768: one pane. Menu, then list, then the panel. List goes back one step. */
+@media (max-width: 767px) {
+  .cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .menu,
+  .listpane,
+  .detail {
+    display: none;
+  }
+
+  body[data-pane="menu"] .menu,
+  body[data-pane="list"] .listpane,
+  body[data-pane="single"] .listpane,
+  body:not([data-cols]) .listpane,
+  body[data-pane="detail"] .detail {
+    display: block;
+  }
+
+  .menu-back {
+    display: inline-flex;
+    margin-bottom: 0.75rem;
+  }
+}
+
+/* The empty right column says in one sentence what to pick and what then shows here. */
+.pick-note {
+  max-width: 36rem;
+  margin: 0 0 1.25rem;
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+/* Getting started: in the right column from 1200 up, under the list below that (the right column is hidden then). */
+.starter-below {
+  display: none;
+}
+
+@media (max-width: 1199px) {
+  .starter-side {
+    display: none;
+  }
+
+  .starter-below {
+    display: block;
+    margin-top: 1.5rem;
+  }
+}

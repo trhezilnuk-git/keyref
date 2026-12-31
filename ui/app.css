@@ -1,0 +1,1170 @@
+/* keyref admin screen. System fonts only, no external requests. Light and dark follow the system. */
+:root {
+  /* keyref tokens (D141 C2): the same names in the app and INSTALL.html. Light: paper, navy ink, blue (picker.html).
+     Dark: deep navy, slate cards, light blue (Stremdeck). Warn, danger and ok keep their own meaning in both.
+     Every text pair here is 4.5:1 or more; --line-strong (input edges) is 3:1 or more. */
+  --bg: oklch(96.2% 0.008 252);
+  --surface: #ffffff;
+  --surface-2: #eff3f8;
+  --ink: oklch(21% 0.028 262);
+  --muted: #565e69;
+  --line: oklch(90% 0.009 252);
+  --line-strong: oklch(60% 0.015 258);
+  --accent: oklch(52% 0.19 258);
+  --accent-ink: #ffffff;
+  --accent-soft: #e3f0ff;
+  --warn-bg: #fff4d6;
+  --warn-ink: #5c3b00;
+  --warn-line: #a87100;
+  --danger: #b3261e;
+  --danger-ink: #ffffff;
+  --danger-soft: #fbe9e9;
+  --ok: #185b37;
+  --ok-soft: #e3f3ea;
+  --ai-bg: #eef2fb;
+  --ai-line: #4a5a8a;
+  --focus: #0462d3;
+  --raised: oklch(99.2% 0.004 250);
+  color-scheme: light;
+  --radius: 6px;
+  --radius-card: 8px;
+  --bar-h: 3.5rem;
+  --nav-w: 13rem;
+  --font: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Courier New", monospace;
+}
+
+/* data-theme is set before the first paint by /assets/boot.js from this browser's choice: light, dark or the system's. */
+:root[data-theme="dark"] {
+  --bg: #0b1120;
+  --surface: #1e293b;
+  --surface-2: #0f172a;
+  --ink: #e2e8f0;
+  --muted: #a3b1c4;
+  --line: #26324a;
+  --line-strong: #7487a0;
+  --accent: #60a5fa;
+  --accent-ink: #0b1120;
+  --accent-soft: #172a4a;
+  --warn-bg: #3a2d0c;
+  --warn-ink: #f3d48b;
+  --warn-line: #b88a1c;
+  --danger: #f87171;
+  --danger-ink: #0b1120;
+  --danger-soft: #3b1a22;
+  --ok: #4ade80;
+  --ok-soft: #12301f;
+  --ai-bg: #1b2440;
+  --ai-line: #8fa3de;
+  --focus: #60a5fa;
+  --raised: #131c30;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    --bg: #0b1120;
+    --surface: #1e293b;
+    --surface-2: #0f172a;
+    --ink: #e2e8f0;
+    --muted: #a3b1c4;
+    --line: #26324a;
+    --line-strong: #7487a0;
+    --accent: #60a5fa;
+    --accent-ink: #0b1120;
+    --accent-soft: #172a4a;
+    --warn-bg: #3a2d0c;
+    --warn-ink: #f3d48b;
+    --warn-line: #b88a1c;
+    --danger: #f87171;
+    --danger-ink: #0b1120;
+    --danger-soft: #3b1a22;
+    --ok: #4ade80;
+    --ok-soft: #12301f;
+    --ai-bg: #1b2440;
+    --ai-line: #8fa3de;
+    --focus: #60a5fa;
+    --raised: #131c30;
+    color-scheme: dark;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  /* D149: 15px at the browser's default 16px; a reader's own text size still scales it. Every rem below follows. */
+  font-size: 93.75%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 1rem/1.55 var(--font);
+  min-height: 100vh;
+  /* Korean breaks between words, not inside them; a string with no break point (a path, a ref) still wraps. */
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.skip {
+  position: absolute;
+  left: 0.5rem;
+  top: -4rem;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 0.5rem 0.75rem;
+  border: 2px solid var(--focus);
+  border-radius: var(--radius);
+  z-index: 20;
+}
+
+.skip:focus {
+  top: 0.5rem;
+}
+
+/* the search: one box, a list under it */
+.search {
+  position: relative;
+}
+
+.search input {
+  padding-right: 2.25rem;
+}
+
+.search-key {
+  padding: 0 0.375rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  color: var(--muted);
+  font: 0.8rem/1.4 var(--mono); /* 12px: the floor; the header kbd uses the same size in ui/bar.css */
+}
+
+.search input:focus + .search-key {
+  display: none;
+}
+
+.search-pop {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 0.25rem);
+  max-height: min(24rem, 70vh);
+  overflow: auto;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-card);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+
+.search-said {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.search-pop ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0.25rem;
+}
+
+.search-pop li {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  cursor: pointer;
+}
+
+.search-pop li[aria-selected="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.search-group {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.count {
+  min-width: 1.5rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.8125rem;
+  text-align: center;
+  line-height: 1.5rem;
+}
+
+body:not([data-cols]) main {
+  max-width: 62rem;
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem 4rem;
+}
+
+/* a row a search result led to */
+.found {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---- GitHub connection (D141 B) ---- */
+.github {
+  margin: 0 0 1.5rem;
+  padding: 1rem 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+
+.github-steps {
+  list-style: none;
+  margin: 0.75rem 0;
+  padding: 0;
+}
+
+.github-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.625rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.github-name {
+  font-weight: 600;
+  min-width: 11rem;
+}
+
+.github-fix {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.github-said {
+  margin: 0;
+  color: var(--ok);
+  font-weight: 600;
+}
+
+/* ---- backups: whose repository it is, why nothing was sent, what a restore changes ---- */
+.addr-rules {
+  margin: 0 0 0.75rem;
+  padding-left: 1.25rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.notice.own-question {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.own-question strong {
+  font-size: 1.0625rem;
+}
+
+.own-question .dialog-actions {
+  justify-content: flex-start;
+  margin-top: 0.75rem;
+}
+
+.reason-todo {
+  margin: 0 0 1rem;
+}
+
+.reason-todo li {
+  margin-bottom: 0.35rem;
+}
+
+.preview-group {
+  margin: 1rem 0 0;
+}
+
+.preview-group h3 {
+  font-size: 1rem;
+  margin: 0 0 0.35rem;
+}
+
+.preview-group ul {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.save-blocked:focus,
+.own-question strong:focus {
+  outline: none;
+}
+
+main:focus,
+h1:focus {
+  outline: none;
+}
+
+h1 {
+  font-size: 1.375rem;
+  line-height: 1.3;
+  margin: 0 0 0.25rem;
+}
+
+h2 {
+  font-size: 1.0625rem;
+  margin: 0 0 0.5rem;
+}
+
+.lede {
+  color: var(--muted);
+  margin: 0 0 1.25rem;
+  max-width: 44rem;
+}
+
+/* ---- controls ---- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 1rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.btn:hover {
+  border-color: var(--ink);
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+/* r2: a step that is not done yet keeps the button focusable (aria-disabled); the reason sits next to it (.gate-note) */
+.btn[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+  border-style: dashed;
+}
+
+.btn[aria-disabled="true"]:hover {
+  border-color: var(--line-strong);
+}
+
+.gate-note {
+  margin: 0;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.btn.primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+
+.btn.danger {
+  background: var(--danger);
+  color: var(--danger-ink);
+  border-color: var(--danger);
+}
+
+.field {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0 0 1rem;
+}
+
+.field label {
+  font-weight: 600;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 0.875rem;
+  margin: 0;
+}
+
+input,
+textarea {
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  padding: 0.5rem 0.625rem;
+  min-height: 40px;
+  width: 100%;
+}
+
+textarea {
+  min-height: 5rem;
+  resize: vertical;
+}
+
+.masked {
+  -webkit-text-security: disc;
+  font-family: var(--mono);
+}
+
+input[type="radio"],
+input[type="checkbox"] {
+  width: 1.5rem;
+  height: 1.5rem;
+  flex: none;
+  min-height: 0;
+  accent-color: var(--accent);
+}
+
+/* ---- notices ---- */
+.notice {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.notice.warn {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  border-color: var(--warn-line);
+}
+
+.notice.danger {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+}
+
+.notice p {
+  margin: 0;
+}
+
+.notice strong {
+  display: block;
+}
+
+#status {
+  position: fixed;
+  left: 50%;
+  bottom: 1rem;
+  transform: translateX(-50%);
+  max-width: min(36rem, calc(100vw - 2rem));
+  padding: 0.625rem 1rem;
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--bg);
+  font-weight: 600;
+  z-index: 30;
+}
+
+#status:empty {
+  display: none;
+}
+
+#status.bad {
+  background: var(--danger);
+  color: var(--danger-ink);
+}
+
+/* ---- key list ---- */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: end;
+  margin: 0 0 1rem;
+}
+
+.toolbar .field {
+  flex: 1 1 16rem;
+  margin: 0;
+}
+
+code {
+  font-family: var(--mono);
+  font-size: max(0.9em, 12px);
+  padding: 0.05rem 0.35rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.25rem;
+}
+
+.ident {
+  font-family: var(--mono);
+  font-size: max(0.95em, 12px);
+  overflow-wrap: anywhere;
+}
+
+.ref {
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0.375rem 0 0;
+}
+
+.badge {
+  display: inline-block;
+  padding: 0 0.5rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  line-height: 1.5rem;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.badge.warn {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  border-color: var(--warn-line);
+}
+
+.badge.ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+  border-color: var(--ok);
+}
+
+.badge.bad {
+  background: var(--danger-soft);
+  color: var(--ink);
+  border-color: var(--danger);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: flex-start;
+  justify-content: flex-end;
+}
+
+.empty {
+  padding: 2rem 1rem;
+  text-align: center;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+}
+
+/* ---- approvals: the request slip ---- */
+.slips {
+  display: grid;
+  gap: 1rem;
+}
+
+.slip {
+  background: var(--surface);
+  border: 2px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 1rem 1.25rem 1.25rem;
+}
+
+.slip.global {
+  border-color: var(--danger);
+}
+
+.slip.picked {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.slip h2 {
+  font-size: 1.125rem;
+  margin: 0;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.25rem 1rem;
+  margin: 0.75rem 0;
+}
+
+.facts dt {
+  color: var(--muted);
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.ai-text {
+  margin: 0.75rem 0;
+  padding: 0.625rem 0.875rem;
+  background: var(--ai-bg);
+  border: 1px dashed var(--ai-line);
+  border-radius: var(--radius);
+}
+
+.ai-text .tag {
+  display: block;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--ai-line);
+  margin-bottom: 0.125rem;
+}
+
+.odd {
+  background: transparent;
+  color: inherit;
+  font-weight: 800;
+  padding: 0 0.15em;
+  border: 2px solid currentColor;
+  border-radius: 0.2em;
+  text-decoration: underline wavy;
+  text-underline-offset: 0.2em;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.idtag {
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.notice .idtag {
+  color: inherit;
+}
+
+.plain {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+}
+
+.ai-text p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.slip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.bulk {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 1rem;
+}
+
+.bulk p {
+  margin: 0;
+}
+
+/* ---- sync chip ---- */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 40px;
+  padding: 0 0.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.dot {
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.chip.pending .dot {
+  background: var(--warn-line);
+}
+
+.chip.off .dot {
+  background: var(--line-strong);
+}
+
+.chip.problem .dot {
+  background: var(--danger);
+}
+
+/* A right-column panel. There is no popup. */
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  max-width: 32rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  padding: 1rem 1rem 0.9rem;
+}
+
+.panel h2 {
+  font-size: 1.15rem;
+  margin: 0;
+}
+
+.panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+  margin-top: 0.25rem;
+}
+
+.stay {
+  border: 1px dashed var(--line-strong);
+  border-radius: 6px;
+  padding: 0.65rem 0.75rem;
+  background: var(--soft, var(--surface));
+}
+
+.stay p {
+  margin: 0 0 0.5rem;
+}
+
+.password-form {
+  max-width: 28rem;
+  margin-top: 1.5rem;
+}
+
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+  margin-top: 1rem;
+}
+
+.error {
+  color: var(--danger);
+  font-weight: 600;
+  margin: 0 0 0.75rem;
+}
+
+.field .error {
+  margin: 0.25rem 0 0;
+}
+
+.toolbar .btn {
+  flex: 0 0 auto;
+}
+
+.empty .btn {
+  margin-top: 0.75rem;
+}
+
+.choices {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.choices li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.choices label {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex: 1 1 12rem;
+}
+
+/* ---- small screens ---- */
+@media (max-width: 640px) {
+  main {
+    padding: 1rem 0.75rem 4rem;
+  }
+
+  .actions {
+    justify-content: flex-start;
+  }
+
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .facts dd {
+    margin-bottom: 0.375rem;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .btn {
+    transition: background-color 0.12s, border-color 0.12s, color 0.12s;
+  }
+}
+
+/* setup screen: the initial key is shown once, large and in the fixed-width font so I l 1 and O 0 differ */
+.initial-key {
+  font-size: 1.35rem;
+  letter-spacing: 0.04em;
+  line-height: 1.7;
+  padding: 0.9rem 1rem;
+  border: 2px solid var(--line, currentColor);
+  border-radius: 0.5rem;
+  word-break: break-all;
+  user-select: all;
+}
+.field.check {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+}
+.field.check label {
+  margin: 0;
+}
+
+/* ---- initial key check (D135, D137): the band under the header, the check screen, the settings lines ---- */
+.keycheck-band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.5rem 1.25rem;
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  border-bottom: 1px solid var(--warn-line);
+}
+
+.keycheck-band.overdue {
+  background: var(--danger-soft);
+  color: var(--ink);
+  border-bottom-color: var(--danger);
+}
+
+.keycheck-band p {
+  margin: 0;
+  font-weight: 600;
+}
+
+.band-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+a.btn {
+  text-decoration: none;
+}
+
+/* D150: "see in the guide": small, under the text it explains, opens in a new window.
+   The header link uses .kr-btn; this class is the one the screens draw. */
+#sync-guide.kr-btn {
+  font-size: 0.8125rem;
+  color: var(--accent);
+  border-color: transparent;
+  background: transparent;
+  padding-left: 0.4rem;
+  padding-right: 0.4rem;
+}
+.guide-more {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.25rem;
+  margin: 0.25rem 0 0.5rem;
+  font-size: 0.8125rem;
+  color: var(--accent);
+}
+.github-step .guide-more {
+  margin: 0 0 0 0.5rem;
+  min-height: 0;
+}
+@media (max-width: 640px) {
+  .guide-more {
+    min-height: 2.75rem;
+  }
+  .github-step .guide-more {
+    min-height: 0;
+  }
+}
+
+.keycheck-form,
+.keycheck-settings {
+  max-width: 34rem;
+}
+
+.keycheck-form input[type="password"] {
+  font-family: var(--mono);
+  letter-spacing: 0.06em;
+}
+
+.keycheck-places {
+  font-weight: 600;
+  margin: 0 0 0.5rem;
+}
+
+.keycheck-settings {
+  margin: 0 0 1.5rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.keycheck-settings h2 {
+  margin-top: 0;
+  font-size: 1.125rem;
+}
+
+.keycheck-settings p {
+  margin: 0 0 0.5rem;
+}
+
+.steps {
+  padding-left: 1.25rem;
+  max-width: 44rem;
+}
+
+/* ---- setup: where the initial key is kept (B), and the blank recovery card ---- */
+.places {
+  margin: 1rem 0;
+  padding: 0.75rem 1rem 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.places legend {
+  font-weight: 600;
+  padding: 0 0.25rem;
+}
+
+.places .field.check {
+  margin-bottom: 0.5rem;
+}
+
+.print-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin: 1rem 0;
+}
+
+.print-row .hint {
+  flex: 1 1 16rem;
+}
+
+.print-card {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .keycheck-band {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+  }
+}
+
+@media print {
+  .initial-key {
+    display: none !important;
+  }
+
+  body.printing-card > :not(.print-card) {
+    display: none !important;
+  }
+  /* the card is black on white whatever the screen theme, also where the printer prints backgrounds (found in the browser) */
+  body.printing-card {
+    background: #fff !important;
+  }
+
+  body.printing-card .print-card {
+    display: block;
+    color: #000;
+    background: #fff;
+  }
+
+  .card-boxes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0.5rem 0 1.5rem;
+  }
+
+  .card-box {
+    display: inline-block;
+    width: 6.5em;
+    height: 2.4em;
+    border: 1px solid #000;
+  }
+  /* D147: a box with a group of the key in it: fixed-width capitals and digits, spaced so no character can be mistaken */
+  .card-box.filled {
+    width: 7.5em;
+    font: bold 1.375rem/2.4em var(--mono);
+    letter-spacing: 0.12em;
+    text-align: center;
+  }
+  .card-line {
+    margin: 0.25rem 0;
+    font-size: 1.0625rem;
+  }
+  .card-note {
+    margin-top: 1.25rem;
+    font-weight: 700;
+  }
+}
+/* D147: what to know before the card is printed or saved, on the screen where the key is shown */
+.card-risks {
+  margin: 0.5rem 0 1rem;
+  padding-left: 1.25rem;
+  font-size: 0.875rem;
+}
+.card-risks li {
+  margin: 0.25rem 0;
+}
+
+/* C1 (D135): the three first steps above the keys. A real sequence, so the numbers carry meaning; a done step says so. */
+.getting-started {
+  margin: 0 0 1.5rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.getting-started h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.125rem;
+}
+
+.getting-started ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.getting-started li {
+  counter-increment: step;
+  display: grid;
+  grid-template-columns: 1.75rem 1fr auto;
+  column-gap: 0.75rem;
+  align-items: baseline;
+}
+
+.getting-started li::before {
+  content: counter(step);
+  grid-row: span 2;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.getting-started li p {
+  grid-column: 2 / -1;
+  margin: 0.125rem 0 0;
+  color: var(--muted);
+}
+
+.getting-started li.done::before {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.getting-started li.done strong {
+  color: var(--muted);
+}
+
+/* C3: the help tab. Short answers that open in place; the full guide is one link away. */
+.help {
+  max-width: 44rem;
+}
+
+.help > .btn {
+  margin-bottom: 1rem;
+  text-decoration: none;
+}
+
+.help-topic {
+  border-top: 1px solid var(--line);
+  padding: 0.25rem 0;
+}
+
+.help-topic:last-of-type {
+  border-bottom: 1px solid var(--line);
+}
+
+.help-topic summary {
+  cursor: pointer;
+  padding: 0.625rem 0;
+  font-weight: 600;
+}
+
+.help-topic p {
+  margin: 0 0 0.625rem;
+  max-width: 40rem;
+}
+
+.help > .btn:last-child {
+  margin-top: 1.5rem;
+}

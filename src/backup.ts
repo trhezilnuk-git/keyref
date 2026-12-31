@@ -1,0 +1,188 @@
+// The file backup (design 5.8): the folder a person chose, a backup now, the backups the daemon makes by itself, and how many are
+// kept. A backup holds the vault as the last commit has it, sealed as it is; it is made in the write queue.
+import * as fsp from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { BackupFailure, VAULT_REF, writeBackupFile, type BackupError } from "./backup-file";
+import { backupName, backupPrefix, externalDisks, findBackups, isThatFolder, ownerOf, prepareFolder, type Owner, type Place } from "./backup-folder";
+import type { Core } from "./core";
+import { KeyrefError } from "./errors";
+import { createLocalGit, type GitRunner } from "./git-tools";
+import { readBackup, readDevice, removeBackup, restorePendingPath, writeBackup, type BackupFile } from "./state-files";
+import type { Sync } from "./sync";
+
+const TICK_MS = 10_000;
+const QUIET_MS = 60_000; // after the last change
+const LONGEST_WAIT_MS = 5 * 60_000; // after the first one, however many follow
+const RETRY_MS = 10 * 60_000;
+const KEEP = 5;
+const CUT_WRITE_RE = /^\d{8}-\d{6}Z\.krbak\.[0-9a-f]{16}\.part$/; // what writeBackupFile leaves when the power goes
+
+// lastBytes: null when the last file is not there now (the disk is away).
+export type BackupFolderView = Omit<BackupFile, "format" | "folderId" | "lastHead"> & { lastBytes: number | null };
+export type BackupStatus = { folder: BackupFolderView | null; places: readonly Place[]; restorePending: boolean };
+export type BackupPort = {
+  // Begins the backups the daemon makes by itself; the answer ends them.
+  start(): () => void;
+  setFolder(path: string, acceptCloud: boolean): Promise<void>;
+  off(): Promise<void>; // the files stay
+  now(): Promise<{ file: string; at: string }>;
+  status(): Promise<BackupStatus>;
+};
+export type BackupDeps = {
+  home: string;
+  vaultDir: string;
+  userHome: string;
+  git: GitRunner;
+  core: Pick<Core, "enqueue" | "keys">;
+  sync: () => Pick<Sync, "commitPending"> | null; // made after this one
+  now(): number;
+  places(): Promise<readonly Place[]>;
+  log(line: string): void; // codes only
+};
+
+const codeOf = (err: unknown): string => (err instanceof KeyrefError ? (err.reason ?? err.code) : err instanceof BackupFailure ? err.why : "internal");
+
+export function createBackup(deps: BackupDeps): BackupPort & { tick(): Promise<void> } {
+  const iso = (): string => new Date(deps.now()).toISOString();
+  // Since when the vault is another one than the last backup, as this daemon saw it; the days are in backup.json (pendingSince).
+  let seen: { head: string; first: number; last: number } | null = null;
+  let locked = true;
+  let tooBig: string | null = null; // the commit that did not fit: the same one never will
+
+  async function headNow(): Promise<string | null> {
+    const file = await fsp.readFile(join(deps.vaultDir, ".git", ...VAULT_REF.split("/")), "utf8").catch(() => ""); // every ten seconds: no process for it
+    if (file.trim() !== "") return file.trim();
+    const r = await deps.git(["rev-parse", "--verify", "--quiet", VAULT_REF], { cwd: deps.vaultDir });
+    return r.code === 0 ? r.stdout.trim() : null;
+  }
+
+  // Only files of this computer and this vault are counted and removed, never the one just made: a clock that was set back would
+  // make it the oldest by name.
+  async function tidy(dir: string, owner: Owner, made: string): Promise<void> {
+    const old = (await findBackups([{ dir, disk: null }], owner)).filter((f) => f.thisComputer && f.name !== made).slice(KEEP - 1);
+    const own = backupPrefix(owner);
+    const cut = (await fsp.readdir(dir)).filter((n) => n.startsWith(own) && CUT_WRITE_RE.test(n.slice(own.length)));
+    for (const name of [...old.map((f) => f.name), ...cut]) await fsp.rm(join(dir, name));
+  }
+
+  async function freeName(dir: string, owner: Owner): Promise<{ file: string; at: Date }> {
+    for (let ms = deps.now(); ; ms += 1000) {
+      const at = new Date(ms);
+      const file = backupName(owner, at);
+      if (!existsSync(join(dir, file))) return { file, at };
+    }
+  }
+
+  async function make(folder: BackupFile): Promise<{ file: string; at: string }> {
+    const keys = deps.core.keys();
+    if (keys === null) throw new KeyrefError("locked", "keyref is locked");
+    const [sync, device] = [deps.sync(), await readDevice(deps.home)];
+    if (sync === null || device === null) throw new KeyrefError("unavailable", "there is no vault to back up yet");
+    const there = (): Promise<boolean> => isThatFolder(folder.dir, folder.folderId);
+    const head = await sync.commitPending();
+    const owner = ownerOf(device.vaultId, device.deviceId);
+    try {
+      if (!(await there())) throw new BackupFailure("folder-missing"); // never made again: without its disk it would be on the system disk
+      const { file, at } = await freeName(folder.dir, owner);
+      await writeBackupFile({ git: deps.git, home: deps.home, vaultDir: deps.vaultDir, keys, head, at, target: join(folder.dir, file) });
+      const done = { file, at: iso() };
+      await writeBackup(deps.home, { ...folder, lastOkAt: done.at, lastTriedAt: done.at, lastHead: head, lastFile: file, lastError: null, pendingSince: null });
+      seen = tooBig = null;
+      await tidy(folder.dir, owner, file).catch((err: unknown) => deps.log(`old backups not removed: ${codeOf(err)}`)); // the backup itself is good
+      return done;
+    } catch (err) {
+      if (!(err instanceof BackupFailure)) throw err;
+      const why: BackupError = err.why === "too-big" || err.why === "no-space" || (await there()) ? err.why : "folder-missing"; // pulled out meanwhile
+      if (why === "too-big") tooBig = head;
+      await writeBackup(deps.home, { ...folder, lastTriedAt: iso(), lastError: why, pendingSince: folder.pendingSince ?? (head === folder.lastHead ? null : iso()) });
+      throw new KeyrefError("unavailable", "the backup could not be made", { cause: err, reason: why });
+    }
+  }
+
+  const now = (): Promise<{ file: string; at: string }> =>
+    deps.core.enqueue(async () => {
+      const folder = await readBackup(deps.home);
+      if (folder === null) throw new KeyrefError("bad_request", "no folder for backups was chosen", { reason: "not-set" });
+      return make(folder);
+    });
+
+  async function isDue(folder: BackupFile, head: string, unlocked: boolean): Promise<boolean> {
+    const at = deps.now();
+    if (seen?.head !== head) seen = { head, first: seen?.first ?? at, last: at };
+    if (folder.pendingSince === null && head !== folder.lastHead) {
+      await deps.core.enqueue(async () => {
+        const latest = await readBackup(deps.home);
+        if (latest !== null && latest.lastHead !== head) await writeBackup(deps.home, { ...latest, pendingSince: latest.pendingSince ?? iso() });
+      }, { vault: false });
+    }
+    if (folder.lastError === "too-big" && tooBig === head) return false;
+    if (unlocked) return true;
+    const since = at - Date.parse(folder.lastTriedAt ?? "");
+    if (folder.lastError !== null && folder.lastError !== "too-big" && since >= 0 && since < RETRY_MS) return false; // below 0: the clock was set back
+    return at - seen.last >= QUIET_MS || at - seen.first >= LONGEST_WAIT_MS;
+  }
+
+  async function tick(): Promise<void> {
+    const unlocked = locked;
+    locked = deps.core.keys() === null;
+    if (locked) return;
+    try {
+      const folder = await readBackup(deps.home);
+      const head = folder === null ? null : await headNow();
+      if (folder === null || head === null || (head === folder.lastHead && folder.lastError === null)) seen = null;
+      else if (await isDue(folder, head, unlocked)) await now();
+    } catch (err) {
+      deps.log(`no backup: ${codeOf(err)}`);
+    }
+  }
+
+  return {
+    now,
+    tick,
+    start() {
+      let running = false;
+      const timer = setInterval(() => {
+        if (running) return;
+        running = true;
+        void tick().finally(() => (running = false));
+      }, TICK_MS);
+      timer.unref();
+      return () => clearInterval(timer);
+    },
+    setFolder: (path, acceptCloud) =>
+      deps.core.enqueue(async () => {
+        const { dir, folderId, cloud, sameDisk } = await prepareFolder(path, { home: deps.home, userHome: deps.userHome, acceptCloud });
+        const before = await readBackup(deps.home).catch(() => null); // a file that cannot be read is replaced by this choice
+        await writeBackup(deps.home, {
+          format: 1, dir, folderId, cloud, sameDisk,
+          lastOkAt: null, lastHead: null, lastFile: null, lastTriedAt: null, lastError: null,
+          pendingSince: before?.pendingSince ?? iso(),
+        });
+        seen = null;
+      }, { vault: false }),
+    off: () => deps.core.enqueue(() => removeBackup(deps.home), { vault: false }),
+    async status() {
+      const [folder, places] = [await readBackup(deps.home), await deps.places()];
+      const restorePending = existsSync(restorePendingPath(deps.home));
+      if (folder === null) return { folder: null, places, restorePending };
+      const { format: _format, folderId: _folderId, lastHead: _lastHead, ...shown } = folder;
+      const lastBytes = folder.lastFile === null ? null : await fsp.stat(join(folder.dir, folder.lastFile)).then((s) => s.size, () => null);
+      return { folder: { ...shown, lastBytes }, places, restorePending };
+    },
+  };
+}
+
+export const createDaemonBackup = (core: Core, home: string, sync: BackupDeps["sync"]): BackupPort =>
+  createBackup({
+    home,
+    vaultDir: join(home, "vault"),
+    userHome: homedir(),
+    git: createLocalGit(),
+    core,
+    sync,
+    now: () => Date.now(),
+    places: () => externalDisks(),
+    log: (line) => void process.stderr.write(`keyref: ${line}\n`),
+  });
