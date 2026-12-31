@@ -3,9 +3,11 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { startDaemon } from "../src/daemon";
 import { KeyrefError, type ErrorCode } from "../src/errors";
 import { normalizeRoot } from "../src/folder";
+import { findTool } from "../src/git-tools";
 import { main, runInit, safeProjectName, type InitDeps } from "../src/init";
 import { PASSWORD, makeFixture, type Fixture } from "./helpers/core-fixture";
 import { removeDir } from "./helpers/remove-dir";
@@ -708,6 +710,24 @@ describe("with real git (a local temp repository, no remote)", () => {
       }
     }
   });
+});
+
+// The installer of Windows puts a git where keyref looks for it and leaves PATH alone: init must find that one too. In a process
+// of its own, because Bun.which keeps the PATH its process began with.
+test("a git that is not on PATH is found where the app itself finds it", () => {
+  expect(spawnSync(findTool("git") as string, ["init", "-q"], { cwd: dir }).status).toBe(0);
+  writeFileSync(join(dir, ".gitignore"), ".env\n");
+  const noPrograms = join(home, "no-programs");
+  const script = `
+    const { runInit } = await import(${JSON.stringify(pathToFileURL(join(import.meta.dir, "..", "src", "init.ts")).href)});
+    if (Bun.which("git") !== null) throw new Error("git is on PATH");
+    const answers = [{ status: "pending", approvalId: "11111111-1111-4111-8111-111111111111", url: "" }, { status: "approved", token: ${JSON.stringify(FAKE_TOKEN)}, projectId: "pid-1" }];
+    await runInit({ cwd: ${JSON.stringify(dir)}, global: false }, { call: async () => answers.shift(), home: ${JSON.stringify(home)}, sleep: async () => {}, pollMs: 1, timeoutMs: 1000, log: () => {} });
+  `;
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:path|home|userprofile|xdg_config_home)$/i.test(name))); // Windows says Path
+  const child = spawnSync(process.execPath, ["-e", script], { cwd: dir, env: { ...env, PATH: noPrograms, HOME: home, USERPROFILE: home } });
+  expect({ status: child.status, said: child.stderr.toString() }).toEqual({ status: 0, said: "" });
+  expect(existsSync(join(dir, ".env"))).toBe(true);
 });
 
 describe("main", () => {
