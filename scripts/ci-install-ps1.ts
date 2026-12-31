@@ -3,7 +3,7 @@
 // file from the internet.
 //   1. `-Check` before anything is installed: it reports problems and changes nothing
 //   2. install without git and Bun on PATH: both come from their official releases, and `keyref status` answers in a new window
-//   3. first setup on the screen's own addresses, so git really saves a vault (the key and the password are made here, never printed)
+//   3. first setup and one made-up key on the screen's own addresses, so git really saves a vault (keys and password are made here, never printed)
 //   4. install again with git and Bun on PATH (the update): the data files are the same, `-Check` reports 0 problems
 // It refuses to run outside a GitHub Actions runner: the install registers autostart and changes the user PATH of whoever runs it.
 import { randomBytes } from "node:crypto";
@@ -13,11 +13,12 @@ import { basename, join, resolve } from "node:path";
 import { setAutostart } from "../src/platform";
 import { WEB_PORT } from "../src/protocol";
 import { ACCESS_KEY_FILE, ACCESS_KEY_HEADER } from "../src/web-access";
-import { assertCi, diffSnapshots, expectStatus, run, snapshotData, stopDaemon, waitUntilStopped } from "./ci-install-check";
+import { assertCi, diffSnapshots, expectStatus, run, snapshotData, stopDaemon, waitUntilStopped, type Snapshot } from "./ci-install-check";
 
 const INSTALL_TIMEOUT_MS = 240_000; // two downloads of about 50 MB, the packages and the build
 const CHECK_TIMEOUT_MS = 60_000;
 const TOOL_TIMEOUT_MS = 60_000;
+const QUIET_TRIES = 10;
 const NOT_IN_THE_ZIP = new Set([".git", "node_modules", "dist"]);
 const PATH_ENTRY = "%USERPROFILE%\\keyref-ci-entry"; // a name in the user PATH must stay a name
 
@@ -51,18 +52,37 @@ function mustSay(label: string, out: string, words: readonly string[]): void {
   if (missing.length > 0) throw new Error(`${label} did not say: ${missing.join(" | ")}`);
 }
 
-async function firstSetup(dataDir: string): Promise<void> {
+// The first sync starts after the setup has answered, and it writes into the vault folder. `sync` ends when no sync runs any more, so
+// the data is at rest when one more sync changes nothing.
+export async function quietSnapshot(sync: () => Promise<unknown>, snapshot: () => Promise<Snapshot>): Promise<Snapshot> {
+  let last: Snapshot = new Map();
+  let changed: string[] = [];
+  for (let i = 0; i < QUIET_TRIES; i++) {
+    await sync();
+    const next = await snapshot();
+    changed = diffSnapshots(last, next);
+    if (changed.length === 0) return next;
+    last = next;
+  }
+  throw new Error(`the data does not get quiet: ${changed.join(", ")}`);
+}
+
+// Returns the call that syncs, as the sync button does.
+async function firstSetup(dataDir: string): Promise<() => Promise<unknown>> {
   const origin = `http://127.0.0.1:${WEB_PORT}`;
   const key = (await fsp.readFile(join(dataDir, ACCESS_KEY_FILE), "utf8")).trim();
+  let session = "";
   const post = async (path: string, body: object): Promise<Record<string, unknown>> => {
-    const res = await fetch(`${origin}${path}`, { method: "POST", headers: { [ACCESS_KEY_HEADER]: key, origin, "content-type": "application/json" }, body: JSON.stringify(body) });
+    const headers = { [ACCESS_KEY_HEADER]: key, origin, "content-type": "application/json", ...(session ? { authorization: `Bearer ${session}` } : {}) };
+    const res = await fetch(`${origin}${path}`, { method: "POST", headers, body: JSON.stringify(body) });
     if (!res.ok) throw new Error(`first setup: ${path} answered ${res.status}`); // the body is never printed: it can hold the initial key
     return (await res.json()) as Record<string, unknown>;
   };
   const { pendingId, initialKey } = await post("/web/setup/new", {});
-  await post("/web/setup/new/confirm", { pendingId, initialKey, password: randomBytes(18).toString("base64url"), places: ["paper", "safe"] });
-  if (!existsSync(join(dataDir, "vault", "vault.json"))) throw new Error("first setup: there is no vault");
-  process.stdout.write("first setup: the vault was made with the git that install.ps1 installed\n");
+  session = String((await post("/web/setup/new/confirm", { pendingId, initialKey, password: randomBytes(18).toString("base64url"), places: ["paper", "safe"] })).session);
+  await post("/web/secrets", { service: "ci", name: "made-up", value: randomBytes(18).toString("base64url"), description: "made up in CI", envName: null });
+  process.stdout.write("first setup: the vault was made with the git that install.ps1 installed, and it holds one key\n");
+  return () => post("/web/sync", {});
 }
 
 async function main(): Promise<void> {
@@ -94,9 +114,12 @@ async function main(): Promise<void> {
     const first = await installPs1("install without git and Bun", bare, ["-Yes", "-Lang", "ko"], 0, INSTALL_TIMEOUT_MS);
     mustSay("install without git and Bun", first, ["받는 중: git", "받는 중: Bun", "첫 설정 화면을 엽니다", "[5/5] 점검과 첫 설정 … 됨"]);
     await expectStatus("new window after the install", home, bare);
-    await firstSetup(dataDir);
+    const sync = await firstSetup(dataDir);
     await fsp.writeFile(join(dataDir, "canary.txt"), "ci canary, not a secret\n");
-    const before = await snapshotData(dataDir);
+    const before = await quietSnapshot(sync, () => snapshotData(dataDir));
+    for (const part of [/^vault\/records\/[0-9a-f]{64}\.json$/, /^vault\/\.git\/refs\/heads\/vault$/, /^canary\.txt$/]) {
+      if (![...before.keys()].some((name) => part.test(name))) throw new Error(`nothing to compare: ${part.source}`);
+    }
 
     const again = await installPs1("update with git and Bun on PATH", full, ["-Yes", "-Lang", "en"], 0, INSTALL_TIMEOUT_MS);
     mustSay("update", again, ["[2/5] git … already done", "[3/5] Bun … already done", "stopped the running daemon", "This computer is already set up."]);

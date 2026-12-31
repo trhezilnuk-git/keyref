@@ -97,7 +97,7 @@ reg delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v keyref /f
 | `~/Library/Application Support/keyref`(데이터 폴더) | `%LOCALAPPDATA%\keyref` |
 | 활성 상태 보기에서 `keyref` 끄기 | `Stop-Process -Name keyref` |
 | 비밀번호를 잊었을 때의 `mv` 명령 | `Rename-Item "$env:LOCALAPPDATA\keyref" keyref.old` |
-| `gh`가 없을 때 `bash install.sh` | https://cli.github.com 에서 `gh`를 받아 설치 |
+| `gh`가 없을 때 `bash install.sh` | https://cli.github.com 에서 `gh`를 받아 설치하고 컴퓨터를 다시 켜기 |
 
 ### ssh 원격
 

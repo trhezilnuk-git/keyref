@@ -14,6 +14,14 @@ export function pickLang(saved, browserLangs = []) {
   return "en";
 }
 
+/** The screen is a page of this computer, so the browser's system is keyref's system. */
+export const isWindows = (userAgent) => /Windows/.test(userAgent);
+/** The text for Windows: each [Mac words, Windows words] pair (WINDOWS_WORDS of a text file) replaced, in the order of the list. */
+export function windowsText(dict, words) {
+  const swap = (text) => words.reduce((said, [mac, windows]) => said.replaceAll(mac, windows), text);
+  return Object.fromEntries(Object.entries(dict).map(([key, value]) => [key, Array.isArray(value) ? value.map(swap) : swap(value)]));
+}
+
 export const pickTheme = (saved) => (THEMES.includes(saved) ? saved : "system");
 
 const HOLE_RE = /\{(\w+)\}/g;

@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, win32 } from "node:path";
-import { systemPath, windowEnv } from "../scripts/ci-install-ps1";
+import { quietSnapshot, systemPath, windowEnv } from "../scripts/ci-install-ps1";
 import { defaultToolDirs } from "../src/git-tools";
 import { windowsAutostartCommand } from "../src/platform";
 import { HERE_ONLY } from "../src/state-files";
@@ -104,5 +104,18 @@ describe("the CI check", () => {
   test("an ordinary window: no module path of PowerShell 7, no KEYREF_HOME, and one PATH whatever its letters", () => {
     const env = windowEnv({ Path: "C:\\runner", PSModulePath: "C:\\7", KEYREF_HOME: "C:\\k", TEMP: "C:\\t", NONE: undefined }, { PATH: systemPath("C:\\Windows") });
     expect(env).toEqual({ TEMP: "C:\\t", PATH: "C:\\Windows\\System32;C:\\Windows;C:\\Windows\\System32\\WindowsPowerShell\\v1.0" });
+  });
+
+  // The first sync starts after the setup has answered. The first Windows run compared a folder in which it was still writing.
+  test("the data is compared only after a sync that changed nothing", async () => {
+    const folder = new Map([["vault/vault.json", "a"], ["vault/.git/info/.keyref-1-ab.tmp", "b"]]);
+    const work = [() => void (folder.delete("vault/.git/info/.keyref-1-ab.tmp"), folder.set("vault/.git/info/attributes", "b")), () => void folder.set("vault/.git/index", "c")];
+    const quiet = await quietSnapshot(async () => work.shift()?.(), async () => new Map(folder));
+    expect([...quiet.keys()]).toEqual(["vault/vault.json", "vault/.git/info/attributes", "vault/.git/index"]);
+    expect(work).toEqual([]);
+  });
+  test("a folder that never gets quiet is an error, not a comparison", async () => {
+    let n = 0;
+    await expect(quietSnapshot(async () => {}, async () => new Map([["state.json", String(n++)]]))).rejects.toThrow("state.json");
   });
 });
