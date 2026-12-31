@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { install, powershellAddToPath, type InstallDeps } from "../src/install";
@@ -179,6 +179,49 @@ describe("install", () => {
     expect(codes).toEqual([]);
   });
 
+  // On Windows a running exe cannot be replaced. `keyref status` that finds a daemon still starting starts one more, and that one takes
+  // over the folder, from the old exe, when the installer ends the first (seen as EPERM for 20 s on a Windows CI machine).
+  test("a daemon that comes back from the old exe during the swap is ended too, and the swap goes on", async () => {
+    const calls: Calls = [];
+    const waiting = [4242, 4243, 4244]; // each takes over when the one before it ends
+    const result = await install(
+      deps(calls, {
+        platform: "win32",
+        probeInstance: async () => (waiting.length > 0 ? `n${waiting[0]}` : null),
+        readLock: async () => (waiting.length > 0 ? lockOf(waiting[0] as number, `n${waiting[0]}`) : null),
+        killPid: (pid) => {
+          calls.push(`kill:${pid}`);
+          waiting.splice(waiting.indexOf(pid), 1);
+        },
+        pidAlive: (pid) => waiting[0] === pid,
+        retry: { tries: 5, stepMs: 0, sleep: async () => {} },
+        replaceFile: async (from, to) => {
+          if (waiting.length > 0) throw Object.assign(new Error("EPERM: operation not permitted, rename"), { code: "EPERM" });
+          renameSync(from, to);
+        },
+      }),
+    );
+    expect(calls.filter((c) => c.startsWith("kill:"))).toEqual(["kill:4242", "kill:4243", "kill:4244"]);
+    expect(readFileSync(join(data, "app", "keyref.exe"), "utf8")).toBe("binary-v2");
+    expect(result.notes[0]).toContain("4244");
+  });
+  test("a daemon that comes back and does not end leaves the error of the swap as it is", async () => {
+    let probes = 0;
+    const original = Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+    const err: unknown = await install(
+      deps([], {
+        platform: "win32",
+        probeInstance: async () => (probes++ === 0 ? null : "n1"),
+        readLock: async () => lockOf(4242),
+        pidAlive: () => true,
+        stopWaitMs: 0,
+        replaceFile: async () => {
+          throw original;
+        },
+      }),
+    ).catch((e: unknown) => e);
+    expect((err as Error).cause).toBe(original);
+  });
   test("does not retry other swap errors", async () => {
     const calls: Calls = [];
     let tries = 0;

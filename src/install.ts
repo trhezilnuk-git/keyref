@@ -71,15 +71,24 @@ async function stopDaemon(deps: InstallDeps): Promise<number | null> {
   throw new Error("the running daemon did not end; stop it and run the installer again");
 }
 
-// The old exe stays in place when the swap fails; the caller reports the original error.
-async function swapExe(deps: InstallDeps, built: string, target: string): Promise<void> {
+// The old exe stays in place when the swap fails; the caller reports the original error. Before each new try `stopAgain` ends a
+// daemon that came back from the old exe: a client that met the first one while it was starting had started one more, which takes over.
+async function swapExe(deps: InstallDeps, built: string, target: string, stopAgain: () => Promise<void>): Promise<void> {
   const staged = `${target}.new-${randomBytes(6).toString("hex")}`;
   try {
     await fsp.copyFile(built, staged);
     if (deps.platform !== "win32") await fsp.chmod(staged, 0o755);
-    const replace = deps.replaceFile ?? ((from, to) => fsp.rename(from, to));
+    const rename = deps.replaceFile ?? ((from, to) => fsp.rename(from, to));
+    const replace = async (): Promise<void> => {
+      try {
+        await rename(staged, target);
+      } catch (err) {
+        await stopAgain();
+        throw err;
+      }
+    };
     const retry = deps.platform === "win32" ? { codes: SWAP_CODES, tries: SWAP_TRIES, ...deps.retry } : deps.retry;
-    await retryBusy(() => replace(staged, target), retry);
+    await retryBusy(replace, retry);
   } catch (err) {
     await fsp.rm(staged, { force: true }).catch(() => {});
     throw err;
@@ -146,7 +155,7 @@ export async function install(deps: InstallDeps): Promise<InstallResult> {
   if (deps.platform === "darwin") await deps.sign(built);
 
   const autostartWasOn = await deps.autostartOn();
-  const stopped = await stopDaemon(deps);
+  let stopped = await stopDaemon(deps);
   await deps.setAutostart(false);
 
   const appDir = join(deps.dataDir, "app");
@@ -154,7 +163,9 @@ export async function install(deps: InstallDeps): Promise<InstallResult> {
   await fsp.mkdir(appDir, { recursive: true });
   await removeStaleStaged(appDir, exeName(deps.platform));
   try {
-    await swapExe(deps, built, target);
+    await swapExe(deps, built, target, async () => {
+      stopped = (await stopDaemon(deps).catch(() => null)) ?? stopped; // one that does not end: the error of the swap says what to do
+    });
   } catch (err) {
     throw await swapFailure(deps, err, target, stopped, autostartWasOn);
   }

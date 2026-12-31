@@ -857,8 +857,9 @@ describe("end to end", () => {
         },
         readLock: () => readLockInfo(C.data),
         killPid: (pid) => {
-          if (pid !== current) throw new Error("the lock names a daemon this test did not start");
-          daemons.get("C")?.proc.kill();
+          if (pid === current) return void daemons.get("C")?.proc.kill();
+          // Another one in this test's own folder: `keyref status` starts it when it comes before the daemon listens, and it takes over.
+          process.kill(pid);
         },
         pidAlive: pidAliveNow,
         // the real login settings are never touched; turning autostart on is what brings the daemon back, as at a login
