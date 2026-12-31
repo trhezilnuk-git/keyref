@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { install, powershellAddToPath, type InstallDeps } from "../src/install";
 import { BUSY_TRIES } from "../src/retry";
 import type { LockInfo } from "../src/lock";
-import type { ToolName } from "../src/platform";
+import { spawnCapture, type ToolName } from "../src/platform";
 
 type Calls = string[];
 
@@ -257,6 +258,7 @@ describe("install", () => {
     expect(message).toContain("(EPERM: operation not permitted)");
     expect(message).toContain("daemon pid 4242 had ended");
     expect(message).toMatch(/kept.*run the installer again/s);
+    expect(message).toContain("Close your AI programs"); // an AI program keeps `keyref mcp` running, and Windows keeps a running exe
     expect((err as Error).cause).toBe(original);
     expect(readFileSync(join(data, "app", "keyref"), "utf8")).toBe("binary-v1");
     expect(readdirSync(join(data, "app")).filter((n) => n.includes(".new-"))).toEqual([]);
@@ -386,6 +388,44 @@ describe("install", () => {
   test("powershellAddToPath doubles single quotes in the folder name", () => {
     const script = powershellAddToPath("C:\\Users\\O'Neil\\AppData\\Local\\keyref\\app");
     expect(script).toContain("'C:\\Users\\O''Neil\\AppData\\Local\\keyref\\app'");
-    expect(script).toContain("SetEnvironmentVariable('Path'");
+  });
+
+  // Reading through [Environment] turns %NAME% into its value, and writing it back loses the name for good.
+  test("the user PATH is read and written as it is stored, not through the values of its names", () => {
+    const script = powershellAddToPath("C:\\app");
+    expect(script).toContain("'DoNotExpandEnvironmentNames'");
+    expect(script).toContain("GetValueKind('Path')");
+    expect(script).not.toContain("EnvironmentVariable('Path'");
+  });
+
+  // The real script in a real PowerShell, on a registry key made for the test: never the PATH of the person who runs it.
+  describe.skipIf(process.platform !== "win32")("on a real registry key", () => {
+    const APP = "C:\\Users\\O'Neil\\keyref\\app";
+    const pathAfter = async (setup: string): Promise<{ kind: string; path: string }> => {
+      const key = `Software\\keyref-test-${randomUUID()}`;
+      const add = powershellAddToPath(APP, key);
+      const lines = [
+        `$t = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('${key}')`,
+        "try {",
+        setup,
+        add,
+        add, // the second time the folder is there
+        "[Console]::Out.Write([string]$t.GetValueKind('Path') + '|' + [string]$t.GetValue('Path', '', 'DoNotExpandEnvironmentNames'))",
+        `} finally { $t.Close(); [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('${key}') }`,
+      ];
+      const res = await spawnCapture(["powershell", "-NoProfile", "-NonInteractive", "-Command", lines.join("\n")], process.env);
+      expect(res.code).toBe(0);
+      const [kind = "", ...path] = res.stdout.split("|");
+      return { kind, path: path.join("|") };
+    };
+
+    test("names and other entries stay letter for letter, and the kind stays", async () => {
+      expect(await pathAfter("$t.SetValue('Path', '%USERPROFILE%\\bin;;C:\\Tools;', 'ExpandString')")).toEqual({ kind: "ExpandString", path: `%USERPROFILE%\\bin;;C:\\Tools;${APP}` });
+      expect(await pathAfter("$t.SetValue('Path', 'C:\\Tools', 'String')")).toEqual({ kind: "String", path: `C:\\Tools;${APP}` });
+    });
+
+    test("a user without a PATH gets one with only the app folder", async () => {
+      expect(await pathAfter("")).toEqual({ kind: "ExpandString", path: APP });
+    });
   });
 });

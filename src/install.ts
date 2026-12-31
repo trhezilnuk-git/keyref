@@ -43,14 +43,22 @@ export function exeName(platform: NodeJS.Platform): string {
   return platform === "win32" ? "keyref.exe" : "keyref";
 }
 
-export function powershellAddToPath(dir: string): string {
+// The PATH is read and written in the registry, as it is stored: [Environment] gives the values of names such as
+// %USERPROFILE%, and writing those back would lose the names. `key` is another key only in tests.
+export function powershellAddToPath(dir: string, key = "Environment"): string {
   const quoted = `'${dir.replaceAll("'", "''")}'`;
   return [
-    "$p = [Environment]::GetEnvironmentVariable('Path', 'User')",
+    "$ErrorActionPreference = 'Stop'", // a refused write must end with an error code
     `$d = ${quoted}`,
-    "if (($p -split ';') -notcontains $d) {",
-    "  [Environment]::SetEnvironmentVariable('Path', (($p.TrimEnd(';') + ';' + $d).TrimStart(';')), 'User')",
+    `$k = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('${key}')`,
+    "$p = [string]$k.GetValue('Path', '', 'DoNotExpandEnvironmentNames')",
+    "if (([Environment]::ExpandEnvironmentVariables($p) -split ';') -notcontains $d) {",
+    "  $kind = if ($k.GetValueNames() -contains 'Path') { $k.GetValueKind('Path') } else { 'ExpandString' }",
+    "  $sep = if ($p -eq '' -or $p.EndsWith(';')) { '' } else { ';' }",
+    "  $k.SetValue('Path', $p + $sep + $d, $kind)",
+    "  [Environment]::SetEnvironmentVariable('KEYREF_INSTALL', '', 'User')", // removes a name that is not there: this tells Windows to read PATH again
     "}",
+    "$k.Close()",
   ].join("\n");
 }
 
@@ -107,7 +115,7 @@ async function swapFailure(deps: InstallDeps, err: unknown, target: string, stop
     if (autostartWasOn) await deps.setAutostart(true).catch(() => {});
     const restarted = stopped !== null && (await deps.startDaemon(target).then(() => true, () => false));
     const again = stopped === null ? "" : restarted ? " and started again" : ", but could not be started again (run `keyref status`)";
-    message += ` The old keyref was kept${again}. Close any program that uses this file, or sign out and back in, then run the installer again.`;
+    message += ` The old keyref was kept${again}. Close your AI programs (they keep keyref running) and any other program that uses this file, or sign out and back in, then run the installer again.`;
   }
   return new Error(message, { cause: err });
 }
