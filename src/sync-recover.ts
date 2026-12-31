@@ -9,8 +9,9 @@ export const LOCK_GRACE_MS = 2_000;
 const LIST_TIMEOUT_MS = 10_000;
 const TEMP_NAME_RE = /^\.keyref-\d+-[0-9a-f]+\.tmp$/; // platform.ts atomicWrite: .keyref-<pid>-<random>.tmp
 
-// Temporary files whose writer is gone, in every folder the daemon writes in: the data folder and these below it. No other program
-// writes there and the lock allows one daemon, so what this process is not writing now is left over. The pid in the name is not asked:
+// Rule: only the daemon writes in these folders (test/data-folder-writers.test.ts holds the list of all writers).
+// Temporary files whose writer is gone, in every folder the daemon writes in: the data folder and these below it. The lock
+// allows one daemon, so what this process is not writing now is left over. The pid in the name is not asked:
 // Windows soon gives the number of a process that ended to a new one. Links are never followed.
 export async function removeStaleTemps(vaultDir: string): Promise<void> {
   const home = dirname(vaultDir);

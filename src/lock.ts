@@ -44,6 +44,7 @@ const POLL_MS = 200;
 const EMPTY_LOCK_GRACE_MS = 10_000;
 const STARTING_GRACE_MS = 10_000;
 const BOOT_SKEW_MS = 120_000;
+const CLOCK_STEP_MS = 10_000; // the clock may step back between the start of a process and the file it writes
 const NONCE_BYTES = 16;
 // D102: a file another process is deleting answers these on Windows instead of ENOENT or EEXIST.
 const UNSETTLED_ON_WINDOWS: ReadonlySet<string> = new Set(["EPERM", "EACCES", "EBUSY"]);
@@ -144,10 +145,10 @@ async function readLock(path: string, fs: LockFs): Promise<{ raw: string; mtimeM
   }
 }
 
-// The number of a process that ended goes to a new one (soon on Windows): a program that began after the file was written did not write it.
+// The number of a process that ended goes to a new one (soon on Windows): a program that began clearly after the file was written did not write it.
 async function beganAfter(pid: number, writtenAt: number, deps: LockDeps): Promise<boolean> {
   const startedAt = await deps.pidStartedAt(pid);
-  return startedAt !== null && startedAt > writtenAt;
+  return startedAt !== null && startedAt - writtenAt > CLOCK_STEP_MS;
 }
 
 // probe first: a live daemon wins over any clock or pid reasoning (S8).
