@@ -921,3 +921,14 @@ export const TEXT = {
   "guide.of.remote.stopped": "When the repository check stops",
   "restore.cut": "The restore was interrupted, so everything was put back as it was before. Restore again.",
 };
+
+// [words above, what a Windows screen says instead], replaced in this order, so the longer phrase stands first.
+export const WINDOWS_WORDS = [
+  ["run `bash install.sh` in the keyref folder.", "get it from https://cli.github.com, install it and restart the computer."],
+  ["bash install.sh --check", "powershell -ExecutionPolicy Bypass -File install.ps1 -Check"],
+  ["bash install.sh", "powershell -ExecutionPolicy Bypass -File install.ps1"],
+  ["on a Mac, Library/Application Support/keyref in your home folder", "%LOCALAPPDATA%\\keyref"],
+  ["the Trash", "the Recycle Bin"],
+  ["In Finder, choose the folder and press ⌥⌘C to copy its path. Paste it here.", "In File Explorer, hold Shift, right-click the folder and choose \"Copy as path\". Paste it here and delete the quotation marks at both ends."],
+  ["In Finder, choose the file and press ⌥⌘C to copy its path. Paste it here.", "In File Explorer, hold Shift, right-click the file and choose \"Copy as path\". Paste it here and delete the quotation marks at both ends."],
+];

@@ -921,3 +921,13 @@ export const TEXT = {
   "guide.of.remote.stopped": "저장소 확인에서 멈췄을 때",
   "restore.cut": "복구가 중간에 끊겨 복구 전으로 되돌렸습니다. 다시 복구하세요.",
 };
+
+// [words above, what a Windows screen says instead], replaced in this order, so the longer phrase stands first.
+export const WINDOWS_WORDS = [
+  ["bash install.sh --check 로", "powershell -ExecutionPolicy Bypass -File install.ps1 -Check 로"],
+  ["없으면 keyref 폴더에서 `bash install.sh`", "없으면 https://cli.github.com 에서 받아 설치하고 컴퓨터를 다시 켭니다."],
+  ["bash install.sh 를", "powershell -ExecutionPolicy Bypass -File install.ps1 을"],
+  ["Mac은 홈의 Library/Application Support/keyref", "%LOCALAPPDATA%\\keyref"],
+  ["Finder에서 폴더를 고르고 ⌥⌘C를 누르면 경로가 복사됩니다. 여기에 붙여 넣으세요.", "파일 탐색기에서 Shift를 누른 채 폴더를 오른쪽 단추로 누르고 \"경로로 복사\"를 고릅니다. 여기에 붙여 넣고 앞뒤 따옴표를 지우세요."],
+  ["Finder에서 파일을 고르고 ⌥⌘C를 누르면 경로가 복사됩니다. 여기에 붙여 넣으세요.", "파일 탐색기에서 Shift를 누른 채 파일을 오른쪽 단추로 누르고 \"경로로 복사\"를 고릅니다. 여기에 붙여 넣고 앞뒤 따옴표를 지우세요."],
+];

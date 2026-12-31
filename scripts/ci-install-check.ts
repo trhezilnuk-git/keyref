@@ -16,7 +16,7 @@ import { runTool, setAutostart, windowsAutostartCommand } from "../src/platform"
 import { runLimited } from "./run-limited";
 
 const REINSTALLS = 3;
-// Limits add up to under the 6 minutes of the CI step: 4 installs x 60 s + 5 status runs x 20 s = 340 s.
+// Limits add up to under the limit of the CI step: 4 installs x 60 s + 5 status runs x 20 s = 340 s.
 const STATUS_TIMEOUT_MS = 20_000;
 const RUN_REG_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const INSTALL_TIMEOUT_MS = 60_000;
@@ -73,7 +73,7 @@ export function commandOfRunValue(value: string): string[] {
 }
 
 // Every command has a time limit; at the limit the reading stops too and the step fails by its name (D84).
-async function run(label: string, cmd: string[], env: Record<string, string>, timeoutMs: number): Promise<{ code: number; out: string }> {
+export async function run(label: string, cmd: string[], env: Record<string, string>, timeoutMs: number): Promise<{ code: number; out: string }> {
   const res = await runLimited(cmd, env, timeoutMs);
   if (res.timedOut) throw new Error(`${label}: timed out after ${timeoutMs / 1000}s (process ended: ${res.exitedAtMs === null ? "no" : "yes"}, output closed: no)`);
   return { code: res.code ?? -1, out: res.out };
@@ -90,7 +90,7 @@ function statusInNewShell(label: string, home: string, env: Record<string, strin
 }
 
 // Only the version line and the state line are printed: nothing else of the output reaches the log.
-async function expectStatus(label: string, home: string, env: Record<string, string>): Promise<void> {
+export async function expectStatus(label: string, home: string, env: Record<string, string>): Promise<void> {
   const res = await statusInNewShell(label, home, env);
   const lines = res.out.split(/\r?\n/).filter((line) => /^keyref \S+$/.test(line) || line.startsWith("state: "));
   if (res.code !== 0 || lines.length < 2) throw new Error(`${label}: keyref status failed (exit ${res.code}, ${lines.length} of 2 expected lines)`);
@@ -105,12 +105,12 @@ async function install(label: string, env: Record<string, string>, daemonRuns: b
   process.stdout.write(`${label}: installed${stopped === undefined ? "" : ` (${stopped})`}\n`);
 }
 
-async function stopDaemon(dataDir: string): Promise<void> {
+export async function stopDaemon(dataDir: string): Promise<void> {
   const info = await readLockInfo(dataDir).catch(() => null);
   if (info !== null && pidAliveNow(info.pid)) process.kill(info.pid); // only the daemon of this temp folder
 }
 
-async function waitUntilStopped(dataDir: string): Promise<void> {
+export async function waitUntilStopped(dataDir: string): Promise<void> {
   const info = await readLockInfo(dataDir).catch(() => null);
   for (let i = 0; i < 40 && info !== null && pidAliveNow(info.pid); i++) await new Promise((resolve) => setTimeout(resolve, 250));
 }
