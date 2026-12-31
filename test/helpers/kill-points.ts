@@ -16,11 +16,11 @@ import type { Secret, SyncState } from "../../src/types";
 import { removeDir } from "./remove-dir";
 import { makeWorld, openGate, REPO, REF_A, REF_B, REF_C, type World } from "./sync-world";
 
-// shortcut: the full matrix takes minutes with Windows git and CI cannot run now; run it there when CI is back
-const posixOnly = process.platform === "win32" ? test.skip : test;
 const REF_D = "keyref://svc/key-d?mcp=keyref";
 const WRITING_GIT = new Set(["add", "rm", "commit", "merge", "reset", "update-ref", "read-tree", "push", "fetch", "checkout"]);
-const WORKERS = Math.max(2, Math.min(8, Math.floor(availableParallelism() / 2)));
+const WINDOWS = process.platform === "win32";
+// On Windows CI each kill file has a machine of its own (D177), so it takes every core; on a Mac other tests run beside it.
+const WORKERS = Math.max(2, Math.min(8, WINDOWS ? availableParallelism() : Math.floor(availableParallelism() / 2)));
 const MAX_LANDING = 40; // more git commands than one run makes: the cases past its end are skipped
 const NEVER = new Promise<never>(() => {});
 const ACTIONS = ["none", "write", "edit", "delete"] as const;
@@ -36,7 +36,7 @@ type Case = { name: string; first: Kill; action: Action; second?: Kill; land?: n
 let world: World;
 let base: string;
 let cases: string;
-let deadPid = 0;
+const REUSED_PID = process.ppid; // the number of the process that ended belongs to a living program now, as Windows does soon
 let serial = 0;
 const hooks = new Map<string, Step>(); // case folder -> the step hook of the run going on in it
 const spies: { mockRestore(): void }[] = [];
@@ -127,11 +127,11 @@ async function run(root: string, dev: string, kill: Kill | null = null, land: { 
   return out;
 }
 
-// A temporary file of a frozen run carries this test's pid; the next process sees the pid of a process that is gone.
+// A temporary file of a frozen run carries this test's pid; the next process sees the pid of a process that is gone, or of the program that has it now.
 function hideTemps(root: string, dev: string): void {
   for (const dir of [vault(root, dev), join(vault(root, dev), "records"), join(root, `${dev}-state`)]) {
     for (const name of existsSync(dir) ? readdirSync(dir) : []) {
-      if (name.startsWith(`.keyref-${process.pid}-`)) renameSync(join(dir, name), join(dir, name.replace(`-${process.pid}-`, `-${deadPid}-`)));
+      if (name.startsWith(`.keyref-${process.pid}-`)) renameSync(join(dir, name), join(dir, name.replace(`-${process.pid}-`, `-${REUSED_PID}-`)));
     }
   }
 }
@@ -252,9 +252,9 @@ export type KillPointsPart = "before" | "orphan" | "twice";
 // own world and its own file spies. Together the files hold every case of the one file this was.
 export function registerKillPoints(which: readonly KillPointsPart[], actions: readonly Action[] = ACTIONS): void {
   // in the function, not at the top of the module: the module runs once for a process, and every test file needs the limit
-  setDefaultTimeout(600_000); // about two thousand cases of real git runs, side by side
+  // about two thousand cases of real git runs, side by side; Windows git is slower, and its job ends at 30 minutes
+  setDefaultTimeout(WINDOWS ? 1_500_000 : 600_000);
   beforeAll(async () => {
-    deadPid = Bun.spawnSync(["true"]).pid; // gone once spawnSync returns
     world = await makeWorld();
     await world.device("a");
     await world.device("b");
@@ -293,7 +293,7 @@ export function registerKillPoints(which: readonly KillPointsPart[], actions: re
       await removeDir(root);
     });
 
-    if (which.includes("before")) posixOnly("killed before each writing step, then the person writes, edits or deletes", async () => {
+    if (which.includes("before")) test("killed before each writing step, then the person writes, edits or deletes", async () => {
       const list: Case[] = [];
       for (let at = 1; at <= steps.length; at++) for (const action of ACTIONS) list.push({ name: `kill@${at}(${steps[at - 1]}) ${action}`, first: { at, orphan: false }, action, group: "", n: 0 });
       const { fails, ran } = await pool(list);
@@ -301,7 +301,7 @@ export function registerKillPoints(which: readonly KillPointsPart[], actions: re
       expect(fails.slice(0, 30)).toEqual([]);
     });
 
-    if (which.includes("orphan")) posixOnly("a git still running when its process died ends at each git command of the next run", async () => {
+    if (which.includes("orphan")) test("a git still running when its process died ends at each git command of the next run", async () => {
       const list: Case[] = [];
       steps.forEach((label, i) => {
         if (!label.startsWith("git ")) return;
@@ -314,7 +314,7 @@ export function registerKillPoints(which: readonly KillPointsPart[], actions: re
       expect(fails.slice(0, 30)).toEqual([]);
     });
 
-    if (which.includes("twice")) posixOnly("killed twice in a row: the second run dies at each of its writing steps", async () => {
+    if (which.includes("twice")) test("killed twice in a row: the second run dies at each of its writing steps", async () => {
       const list: Case[] = [];
       for (let at = 1; at <= steps.length; at++) {
         for (const action of (["none", "edit"] as const).filter((a) => actions.includes(a))) {

@@ -118,7 +118,7 @@ export async function withPrivateTempDir<T>(work: (dir: string) => Promise<T>): 
 
 // Rejects anything already at the path, a dangling link included: Windows Bun follows one even with "wx".
 // The gap before the write is accepted because the folder is private to the current user.
-async function assertAbsent(path: string): Promise<void> {
+export async function assertAbsent(path: string): Promise<void> {
   try {
     await fsp.lstat(path);
   } catch (err) {
@@ -146,8 +146,10 @@ export function dataDir(): string {
   return join(home, "Library", "Application Support", "keyref");
 }
 
-export async function ensureDataDir(): Promise<string> {
-  const dir = dataDir();
+export const ensureDataDir = (): Promise<string> => secureDir(dataDir(), "data directory");
+
+// Makes a folder that is closed to other users, or refuses one that is not this user's: its owner could open it to others again.
+export async function secureDir(dir: string, what: string): Promise<string> {
   try {
     await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
     const st = await fsp.lstat(dir);
@@ -155,9 +157,9 @@ export async function ensureDataDir(): Promise<string> {
     // Windows has no uid; there the SID-only ACL below is the ownership guard.
     if (typeof process.getuid === "function" && st.uid !== process.getuid()) throw new Error("foreign owner");
   } catch (err) {
-    throw new KeyrefError("io", "data directory is not a plain directory owned by the current user", { cause: err });
+    throw new KeyrefError("io", `${what} is not a plain directory owned by the current user`, { cause: err });
   }
-  if (process.platform === "win32") await assertWindowsOwner(dir);
+  if (process.platform === "win32") await assertWindowsOwner(dir, what);
   await restrictAccess(dir);
   return dir;
 }
@@ -328,28 +330,37 @@ const OWNER_QUERY =
   "$ErrorActionPreference='Stop'; [Console]::Out.Write([System.IO.Directory]::GetAccessControl($env:KEYREF_OWNER_PATH,'Owner').GetOwner([System.Security.Principal.SecurityIdentifier]).Value)";
 export const OWNER_QUERY_TIMEOUT_MS = 10_000;
 
-function ownerQueryEnv(dir: string): Record<string, string | undefined> {
-  const env: Record<string, string | undefined> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (key.toLowerCase() !== "psmodulepath") env[key] = value;
-  }
-  return { ...env, KEYREF_OWNER_PATH: dir };
+function powershellEnv(): Record<string, string | undefined> {
+  return Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toLowerCase() !== "psmodulepath"));
 }
 
-// Runs once per daemon start; the path travels in the environment, never in the command text.
-async function assertWindowsOwner(dir: string): Promise<void> {
+// When a process began (ms), or null when it cannot be told. A pid alone does not name a process: the number of one that ended goes to a new one.
+export async function processStartedAt(pid: number): Promise<number | null> {
+  const query = `$ErrorActionPreference='Stop'; [DateTimeOffset]::new((Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CreationDate).ToUnixTimeMilliseconds()`;
+  const res = await (process.platform === "win32"
+    ? runTool("powershell", ["-NoProfile", "-NonInteractive", "-Command", query], powershellEnv(), undefined, OWNER_QUERY_TIMEOUT_MS)
+    : runTool("ps", ["-o", "lstart=", "-p", String(pid)], { ...process.env, LC_ALL: "C", TZ: "UTC" }, undefined, OWNER_QUERY_TIMEOUT_MS)
+  ).catch(() => null);
+  if (res === null || res.code !== 0) return null;
+  const text = res.stdout.trim();
+  const at = process.platform === "win32" ? Number(text || Number.NaN) : Date.parse(`${text} UTC`);
+  return Number.isFinite(at) ? at : null;
+}
+
+// Runs once per daemon start and per install step; the path travels in the environment, never in the command text.
+async function assertWindowsOwner(dir: string, what: string): Promise<void> {
   const res = await runTool(
     "powershell",
     ["-NoProfile", "-NonInteractive", "-Command", OWNER_QUERY],
-    ownerQueryEnv(dir),
+    { ...powershellEnv(), KEYREF_OWNER_PATH: dir },
     undefined,
     OWNER_QUERY_TIMEOUT_MS,
   );
   if (res.code !== 0) {
-    throw new KeyrefError("io", "failed to read data directory owner", { cause: new Error(res.stderr.trim()) });
+    throw new KeyrefError("io", `failed to read ${what} owner`, { cause: new Error(res.stderr.trim()) });
   }
   if (!isAllowedOwnerSid(res.stdout, await resolveWindowsSid())) {
-    throw new KeyrefError("io", "data directory is owned by another account", {
+    throw new KeyrefError("io", `${what} is owned by another account`, {
       cause: new Error(`owner=${res.stdout.trim()}`),
     });
   }
@@ -427,8 +438,13 @@ async function renameWithRetry(src: string, dst: string): Promise<void> {
   }
 }
 
+const tempsInFlight = new Set<string>(); // names of the temporary files that this process is writing now
+export const isTempInFlight = (name: string): boolean => tempsInFlight.has(name);
+
 export async function atomicWrite(target: string, data: string | Uint8Array): Promise<void> {
-  const tmp = join(dirname(target), `.keyref-${process.pid}-${randomBytes(8).toString("hex")}.tmp`);
+  const name = `.keyref-${process.pid}-${randomBytes(8).toString("hex")}.tmp`;
+  const tmp = join(dirname(target), name);
+  tempsInFlight.add(name);
   let handle: fsp.FileHandle | null = null;
   try {
     await assertAbsent(tmp);
@@ -443,6 +459,8 @@ export async function atomicWrite(target: string, data: string | Uint8Array): Pr
     if (handle) await handle.close().catch(() => {});
     await fsp.unlink(tmp).catch(() => {});
     throw new KeyrefError("io", "atomic write failed", { cause: err });
+  } finally {
+    tempsInFlight.delete(name);
   }
 }
 

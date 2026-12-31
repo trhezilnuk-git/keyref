@@ -17,9 +17,9 @@ import { bindListKeys, cancelHash, confirmLeave, dirtyFields, itemHash, listPlac
 import { buildSearch } from "/assets/search.js";
 import { GUIDE_PLACES, guideAddress, guideAnchorProps, guideLinkClick, guideSeeLink } from "/assets/guide-links.js";
 import { blankCardModel, clearPrintCard, keyCardModel, printCard, saveCardImage } from "/assets/card.js";
-import { LANGS, makeText, pickLang, pickTheme } from "/assets/i18n.js";
-import { TEXT as KO } from "/assets/text-ko.js";
-import { TEXT as EN } from "/assets/text-en.js";
+import { isWindows, LANGS, makeText, pickLang, pickTheme, windowsText } from "/assets/i18n.js";
+import { TEXT as KO, WINDOWS_WORDS as KO_WINDOWS } from "/assets/text-ko.js";
+import { TEXT as EN, WINDOWS_WORDS as EN_WINDOWS } from "/assets/text-en.js";
 
 const SESSION_KEY = "keyref.session";
 const ACCESS_KEY = "keyref.web-key"; // D55: stays in this browser until the daemon refuses it
@@ -38,7 +38,7 @@ const RECOVERED_KEY = "keyref.told-recovered"; // this window said once that a r
 const CLIPBOARD_CLEAR_MS = 30_000;
 const REF_RE = /^keyref:\/\/([a-z0-9-]+)\/([a-z0-9-]+)\?mcp=keyref$/;
 const SET_AS_PROPERTY = new Set(["type", "value", "hidden", "disabled", "id", "name", "htmlFor", "autocomplete", "maxLength", "placeholder", "required", "checked", "rows", "tabIndex"]);
-const DICTS = { ko: KO, en: EN };
+const DICTS = isWindows(navigator.userAgent) ? { ko: windowsText(KO, KO_WINDOWS), en: windowsText(EN, EN_WINDOWS) } : { ko: KO, en: EN };
 const VIEWS = ["keys", "approvals", "projects", "audit", "settings", "help"];
 
 let session = sessionStorage.getItem(SESSION_KEY);

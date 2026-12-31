@@ -145,15 +145,24 @@ export const describeHits = (hits: readonly Hit[]): string => hits.map((h) => `$
 // ---- the arguments of the programs that run (D125): `ps` shows them to every user of the machine ----
 const ARGS_COMMAND: Record<"posix" | "win32", string[]> = {
   posix: ["ps", "-axww", "-o", "command="],
-  win32: ["powershell", "-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { $_.CommandLine }"],
+  win32: [
+    "powershell", "-NoProfile", "-NonInteractive", "-Command",
+    // the bytes are written as UTF-8 here: PowerShell's own output has the code page of the console, where other letters are lost
+    "$b = [Text.Encoding]::UTF8.GetBytes(((Get-CimInstance Win32_Process | ForEach-Object { $_.CommandLine }) -join [char]10)); [Console]::OpenStandardOutput().Write($b, 0, $b.Length)",
+  ],
 };
+/**
+ * One command line of Windows as the program reads it. Windows keeps the arguments as one text in which \" stands for a quote and the
+ * backslashes before a quote are doubled, so a value with either in it is not there as it was given.
+ */
+export const readWindowsArgs = (line: string): string => line.replace(/(\\*)"/g, (_, before: string) => "\\".repeat(before.length >> 1) + (before.length % 2 === 1 ? '"' : ""));
 /** The command line of every running program, one per line. Fails when the machine cannot list them: no silent empty answer. */
 export async function readProcessArgs(): Promise<string> {
   const cmd = ARGS_COMMAND[process.platform === "win32" ? "win32" : "posix"] as string[];
   const proc = Bun.spawn(cmd, { stdout: "pipe", stderr: "pipe" });
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   if (code !== 0 || out.trim() === "") throw new Error(`the list of programs could not be read (exit ${code}): ${err.slice(0, 200)}`);
-  return out;
+  return process.platform === "win32" ? `${out}\n${out.split("\n").map(readWindowsArgs).join("\n")}` : out; // both: as listed, and as given
 }
 /** Looks at the arguments of the running programs every `everyMs` until stopped, so a program that lives a moment is seen too. */
 export function watchProcessArgs(everyMs = 150): { stop(): Promise<Buffer>; snapshots(): number } {

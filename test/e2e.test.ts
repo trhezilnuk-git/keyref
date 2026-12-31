@@ -20,6 +20,7 @@ import { formatInitialKey, parseInitialKey } from "../src/crypto";
 import { install } from "../src/install";
 import { buildExe } from "../src/install-build";
 import { pidAliveNow, readLockInfo } from "../src/lock";
+import { restrictAccess, secureDir } from "../src/platform";
 import { WEB_PORT } from "../src/protocol";
 import { createGateGit, createLocalGit, createRunGh } from "../src/git-tools";
 import { createRepoGate } from "../src/repo-gate";
@@ -857,8 +858,9 @@ describe("end to end", () => {
         },
         readLock: () => readLockInfo(C.data),
         killPid: (pid) => {
-          if (pid !== current) throw new Error("the lock names a daemon this test did not start");
-          daemons.get("C")?.proc.kill();
+          if (pid === current) return void daemons.get("C")?.proc.kill();
+          // Another one in this test's own folder: `keyref status` starts it when it comes before the daemon listens, and it takes over.
+          process.kill(pid);
         },
         pidAlive: pidAliveNow,
         // the real login settings are never touched; turning autostart on is what brings the daemon back, as at a login
@@ -869,6 +871,9 @@ describe("end to end", () => {
           current = await startExeDaemon(C, join(C.data, "app", process.platform === "win32" ? "keyref.exe" : "keyref"));
         },
         autostartOn: async () => true,
+        secureDataDir: () => restrictAccess(C.data), // for real, while the old program still runs
+        secureDir,
+        restrict: restrictAccess,
         startDaemon: async () => {
           throw new Error("the test brings the daemon back through autostart");
         },

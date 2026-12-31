@@ -1,6 +1,6 @@
 // Where backups may go and how they are found again (design 5.8, 5.12): the refusals that come before the file system is touched,
 // cloud folders, the marker that tells one disk from another, and the list of external disks.
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as fsp from "node:fs/promises";
 import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -37,7 +37,19 @@ describe("TC-108 paths that are refused by their text alone", () => {
   });
 });
 
+// chmod does nothing to a folder on Windows: there a rule in its access list refuses new files and folders to everyone.
+async function noNewFilesIn(dir: string): Promise<void> {
+  if (process.platform !== "win32") return fsp.chmod(dir, 0o500);
+  const r = Bun.spawnSync(["icacls", dir, "/deny", "*S-1-1-0:(WD,AD)"], { stdout: "pipe", stderr: "pipe" });
+  expect(r.exitCode, `icacls /deny failed: ${r.stdout.toString()}${r.stderr.toString()}`).toBe(0);
+}
+
 describe("choosing the folder", () => {
+  test("folders made right after the data folder are not taken for it", async () => {
+    const taken: string[] = [];
+    for (let i = 0; i < 40; i++) await prepare(await made(`next-${i}`)).catch((err: { reason?: string }) => taken.push(`${i}: ${err.reason}`));
+    expect(taken).toEqual([]);
+  });
   test("makes keyref-backup with a marker inside the place that was chosen", async () => {
     const usb = await made("USB");
     const folder = await prepare(usb);
@@ -65,7 +77,7 @@ describe("choosing the folder", () => {
     await fsp.symlink(usb, join(root, "link"));
     await fsp.writeFile(join(root, "file"), "");
     const readOnly = await made("ro");
-    await fsp.chmod(readOnly, 0o500);
+    await noNewFilesIn(readOnly);
     const reasons: [string, string][] = [
       [home, "inside-vault"],
       [join(home, "vault"), "inside-vault"],
@@ -113,7 +125,15 @@ describe("a cloud folder needs a yes", () => {
   });
 });
 
-test("external disks: what is mounted under Volumes, not the link to the system and not a folder somebody left there", async () => {
+const system = (process.env.SystemDrive ?? "C:").toUpperCase();
+test.skipIf(process.platform !== "win32")("external disks on Windows: every drive letter that answers but the one of the system", async () => { // drive letters exist on Windows only
+  const found = await externalDisks();
+  const here = root.slice(0, 2).toUpperCase();
+  for (const drive of new Set([here, import.meta.dir.slice(0, 2).toUpperCase()])) expect([drive, found.some((d) => d.name === drive)]).toEqual([drive, drive !== system]);
+  for (const d of found) expect(d).toEqual({ name: expect.stringMatching(/^[C-Z]:$/), path: `${d.name}\\`, freeBytes: expect.any(Number) });
+});
+// Windows has no /Volumes: its disks are drive letters (the test above).
+test.skipIf(process.platform === "win32")("external disks: what is mounted under Volumes, not the link to the system and not a folder somebody left there", async () => {
   const volumes = await made("Volumes");
   for (const name of ["USB", "left-behind", ".hidden"]) await made("Volumes", name);
   await fsp.symlink("/", join(volumes, "Macintosh HD"));
@@ -135,4 +155,19 @@ test("the files of one vault, newest first, with whose they are; every vault whe
     { path: join(dir, mine), name: mine, at: "2026-12-30T06:15:09.000Z", bytes: 5, disk: "USB", thisComputer: true },
   ]);
   expect((await findBackups(places, null)).map((f) => f.name)).toEqual([theirs, mine, other]);
+});
+
+// A disk somebody else gave may hold a link to a server: on Windows, looking through it alone sends the sign-in data there.
+test("a backup folder that is a link is never opened: nothing behind it is listed", async () => {
+  const behind = await made("elsewhere");
+  await fsp.writeFile(join(behind, "keyref-backup-aaaaaaaa-11111111-20261230-061509Z.krbak"), "12345");
+  const dir = join(await made("USB"), "keyref-backup");
+  await fsp.symlink(behind, dir, "junction");
+  const opened = spyOn(fsp, "readdir");
+  try {
+    expect(await findBackups([{ dir, disk: "USB" }], null)).toEqual([]);
+    expect(opened).not.toHaveBeenCalled();
+  } finally {
+    opened.mockRestore();
+  }
 });

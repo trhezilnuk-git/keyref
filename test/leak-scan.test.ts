@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describeHits, findLeaks, needlesOf, readProcessArgs, scanFolder, scanRepoHistory, watchProcessArgs, type GitRun, type Needle } from "./helpers/leak-scan";
+import { describeHits, findLeaks, needlesOf, readWindowsArgs, readProcessArgs, scanFolder, scanRepoHistory, watchProcessArgs, type GitRun, type Needle } from "./helpers/leak-scan";
 import { removeDir } from "./helpers/remove-dir";
 
 const roots: string[] = [];
@@ -127,6 +127,19 @@ describe("the whole history of a repository", () => {
 // D125: the net is wider. A value that is cut in pieces, only its first or last 12 characters, JSON escaped, or base64 cut into lines is
 // found in every place the end-to-end test looks at: output, a folder of the project, the temp folder, the home folder, the history of a
 // repository (a file and a commit message) and the arguments of a running program.
+// What Windows makes of an argument (the rules of CommandLineToArgvW), so this Mac checks the reading of it too.
+test("a value with quotes and backslashes is found whole in a command line of Windows", () => {
+  const asWindows = (arg: string): string => `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1")}"`;
+  const secret = 'p"a\\ss\\\\"wörd-0123456789\\';
+  const needles = needlesOf([{ label: "s", value: secret }]);
+  const text = `{"k":${JSON.stringify(secret)}}`;
+  const line = `C:\\bun.exe -e "x" ${asWindows(text)}`;
+  const formsIn = (at: string): string[] => findLeaks("args", Buffer.from(at), needles).map((h) => h.form);
+  expect(formsIn(line)).not.toContain("JSON escaped");
+  expect(formsIn(readWindowsArgs(line))).toContain("JSON escaped");
+  expect(readWindowsArgs(asWindows(secret))).toBe(secret);
+});
+
 describe("the wider forms are found in every place", () => {
   const long = `${fakeKey()}${fakeKey()}${fakeKey()}`; // 120 characters: base64 of it is longer than a line of 76
   const special = `${fakeKey()}é"\\ x`; // a quote, a backslash and a letter outside ASCII: its JSON form differs from it

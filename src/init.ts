@@ -8,6 +8,7 @@ import { call } from "./client";
 import { KeyrefError } from "./errors";
 import { systemLanguage, type Language } from "./language";
 import { normalizeRoot } from "./folder";
+import { findTool } from "./git-tools";
 import { atomicWrite, dataDir, restrictAccess } from "./platform";
 import { findRoot } from "./project";
 import { isPlainText } from "./protocol";
@@ -301,7 +302,7 @@ const insideGitWorkTree = (dir: string): boolean => {
 const GIT_ENV_KEYS = ["PATH", "HOME", "USERPROFILE", "SystemRoot", "TEMP", "TMPDIR", "XDG_CONFIG_HOME"] as const;
 
 async function defaultGit(args: readonly string[], cwd: string): Promise<{ code: number }> {
-  const git = Bun.which("git");
+  const git = findTool("git"); // also where the installer of Windows puts one, outside PATH
   if (git === null) throw new Error("git is not installed");
   const env: Record<string, string> = { GIT_TERMINAL_PROMPT: "0" };
   for (const key of GIT_ENV_KEYS) if (process.env[key] !== undefined) env[key] = process.env[key] as string;

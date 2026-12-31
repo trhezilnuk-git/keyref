@@ -1,26 +1,28 @@
 // What a run that died leaves in the vault folder (D76): git lock files and temporary files of an interrupted write.
 // Both are removed only when nothing alive can still own them.
 import * as fsp from "node:fs/promises";
-import { join, sep } from "node:path";
-import { pidAliveNow } from "./lock";
-import { runTool } from "./platform";
+import { basename, dirname, join, sep } from "node:path";
+import { isTempInFlight, runTool } from "./platform";
 
 // A git that holds a lock longer than this has stopped working; younger ones may belong to a git starting right now.
 export const LOCK_GRACE_MS = 2_000;
 const LIST_TIMEOUT_MS = 10_000;
-const TEMP_NAME_RE = /^\.keyref-(\d+)-[0-9a-f]+\.tmp$/; // platform.ts atomicWrite: .keyref-<pid>-<random>.tmp
+const TEMP_NAME_RE = /^\.keyref-\d+-[0-9a-f]+\.tmp$/; // platform.ts atomicWrite: .keyref-<pid>-<random>.tmp
 
-async function names(dir: string): Promise<string[]> {
-  return fsp.readdir(dir).catch(() => []);
-}
-
-// Temporary files whose writer is gone. A live writer (this process included) is left alone: its file is excluded
-// from commits anyway.
+// Rule: only the daemon writes in these folders (test/data-folder-writers.test.ts holds the list of all writers).
+// Temporary files whose writer is gone, in every folder the daemon writes in: the data folder and these below it. The lock
+// allows one daemon, so what this process is not writing now is left over. The pid in the name is not asked:
+// Windows soon gives the number of a process that ended to a new one. Links are never followed.
 export async function removeStaleTemps(vaultDir: string): Promise<void> {
-  for (const dir of [vaultDir, join(vaultDir, "records")]) {
-    for (const name of await names(dir)) {
-      const pid = Number(TEMP_NAME_RE.exec(name)?.[1] ?? Number.NaN);
-      if (Number.isSafeInteger(pid) && pid !== process.pid && !pidAliveNow(pid)) await fsp.unlink(join(dir, name)).catch(() => {});
+  const home = dirname(vaultDir);
+  const root = await fsp.realpath(home).catch(() => null);
+  if (root === null) return;
+  const vault = basename(vaultDir);
+  for (const below of ["", vault, join(vault, "records"), join(vault, "devices"), join(vault, ".git", "info")]) {
+    const dir = join(home, below);
+    if ((await fsp.realpath(dir).catch(() => null)) !== join(root, below)) continue; // missing, or a link on the way
+    for (const entry of await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      if (entry.isFile() && TEMP_NAME_RE.test(entry.name) && !isTempInFlight(entry.name)) await fsp.unlink(join(dir, entry.name)).catch(() => {});
     }
   }
 }

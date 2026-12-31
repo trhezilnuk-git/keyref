@@ -165,7 +165,7 @@ describe("scanFile", () => {
     }
   });
 
-  test.skipIf(process.platform === "win32")("rejects a symbolic link, also one inside a linked folder", async () => {
+  test("rejects a symbolic link, also one inside a linked folder", async () => {
     const outside = mkdtempSync(join(tmpdir(), "kr-out-"));
     try {
       writeFileSync(join(outside, "x.txt"), `A=${fake.github()}`);

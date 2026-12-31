@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { install, powershellAddToPath, type InstallDeps } from "../src/install";
 import { BUSY_TRIES } from "../src/retry";
 import type { LockInfo } from "../src/lock";
-import type { ToolName } from "../src/platform";
+import { ensureDataDir, restrictAccess, secureDir, spawnCapture, type ToolName } from "../src/platform";
 
 type Calls = string[];
 
@@ -52,8 +53,14 @@ function deps(calls: Calls, over: Partial<InstallDeps> = {}): InstallDeps {
     setAutostart: async (on) => void calls.push(`autostart:${on}`),
     autostartOn: async () => true,
     startDaemon: async (exe) => void calls.push(`start:${exe}`),
-    run: async (tool: ToolName, args: readonly string[]) => {
-      calls.push(`run:${tool}:${args.join(" ")}`);
+    secureDataDir: async () => void calls.push("secure"),
+    secureDir: async (path) => {
+      calls.push(`secure:${path}`);
+      mkdirSync(path, { recursive: true });
+    },
+    restrict: async (path) => void calls.push(`restrict:${path}`),
+    run: async (tool: ToolName, args: readonly string[], env?: Readonly<Record<string, string | undefined>>) => {
+      calls.push(`run:${tool}:${args.join(" ")}`, `env:${env?.KEYREF_APP_DIR}`);
       return { code: 0, stdout: "", stderr: "" };
     },
     sleep: async () => {},
@@ -179,6 +186,49 @@ describe("install", () => {
     expect(codes).toEqual([]);
   });
 
+  // On Windows a running exe cannot be replaced. `keyref status` that finds a daemon still starting starts one more, and that one takes
+  // over the folder, from the old exe, when the installer ends the first (seen as EPERM for 20 s on a Windows CI machine).
+  test("a daemon that comes back from the old exe during the swap is ended too, and the swap goes on", async () => {
+    const calls: Calls = [];
+    const waiting = [4242, 4243, 4244]; // each takes over when the one before it ends
+    const result = await install(
+      deps(calls, {
+        platform: "win32",
+        probeInstance: async () => (waiting.length > 0 ? `n${waiting[0]}` : null),
+        readLock: async () => (waiting.length > 0 ? lockOf(waiting[0] as number, `n${waiting[0]}`) : null),
+        killPid: (pid) => {
+          calls.push(`kill:${pid}`);
+          waiting.splice(waiting.indexOf(pid), 1);
+        },
+        pidAlive: (pid) => waiting[0] === pid,
+        retry: { tries: 5, stepMs: 0, sleep: async () => {} },
+        replaceFile: async (from, to) => {
+          if (waiting.length > 0) throw Object.assign(new Error("EPERM: operation not permitted, rename"), { code: "EPERM" });
+          renameSync(from, to);
+        },
+      }),
+    );
+    expect(calls.filter((c) => c.startsWith("kill:"))).toEqual(["kill:4242", "kill:4243", "kill:4244"]);
+    expect(readFileSync(join(data, "app", "keyref.exe"), "utf8")).toBe("binary-v2");
+    expect(result.notes[0]).toContain("4244");
+  });
+  test("a daemon that comes back and does not end leaves the error of the swap as it is", async () => {
+    let probes = 0;
+    const original = Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+    const err: unknown = await install(
+      deps([], {
+        platform: "win32",
+        probeInstance: async () => (probes++ === 0 ? null : "n1"),
+        readLock: async () => lockOf(4242),
+        pidAlive: () => true,
+        stopWaitMs: 0,
+        replaceFile: async () => {
+          throw original;
+        },
+      }),
+    ).catch((e: unknown) => e);
+    expect((err as Error).cause).toBe(original);
+  });
   test("does not retry other swap errors", async () => {
     const calls: Calls = [];
     let tries = 0;
@@ -214,6 +264,7 @@ describe("install", () => {
     expect(message).toContain("(EPERM: operation not permitted)");
     expect(message).toContain("daemon pid 4242 had ended");
     expect(message).toMatch(/kept.*run the installer again/s);
+    expect(message).toContain("Close your AI programs"); // an AI program keeps `keyref mcp` running, and Windows keeps a running exe
     expect((err as Error).cause).toBe(original);
     expect(readFileSync(join(data, "app", "keyref"), "utf8")).toBe("binary-v1");
     expect(readdirSync(join(data, "app")).filter((n) => n.includes(".new-"))).toEqual([]);
@@ -328,7 +379,8 @@ describe("install", () => {
     await install(deps(calls, { platform: "win32" }));
     const ps = calls.find((c) => c.startsWith("run:powershell:"));
     expect(ps).toBeDefined();
-    expect(ps).toContain(join(data, "app"));
+    expect(ps).not.toContain(data); // the folder travels in the environment, never in the command text
+    expect(calls).toContain(`env:${join(data, "app")}`);
     expect(existsSync(join(home, ".local", "bin", "keyref"))).toBe(false);
   });
 
@@ -340,9 +392,122 @@ describe("install", () => {
     expect(result.notes.join("\n")).toContain("PATH");
   });
 
-  test("powershellAddToPath doubles single quotes in the folder name", () => {
-    const script = powershellAddToPath("C:\\Users\\O'Neil\\AppData\\Local\\keyref\\app");
-    expect(script).toContain("'C:\\Users\\O''Neil\\AppData\\Local\\keyref\\app'");
-    expect(script).toContain("SetEnvironmentVariable('Path'");
+  // Someone else may write in the place of KEYREF_HOME: the exe is made only after nobody else can change what is there.
+  test("the data folder and the app folder are closed to others before anything is built, stopped or put there", async () => {
+    const calls: Calls = [];
+    await install(deps(calls));
+    expect(calls.slice(0, 3)).toEqual(["secure", `secure:${join(data, "app")}`, "build"]);
+  });
+
+  test("on Windows the exe that is already there is closed to others too; on macOS that would take its right to run", async () => {
+    for (const platform of ["win32", "darwin"] as const) {
+      const exe = join(data, "app", platform === "win32" ? "keyref.exe" : "keyref");
+      mkdirSync(join(data, "app"), { recursive: true });
+      writeFileSync(exe, "binary-v1");
+      const calls: Calls = [];
+      await install(deps(calls, { platform }));
+      expect({ platform, closed: calls.indexOf(`restrict:${exe}`) }).toEqual({ platform, closed: platform === "win32" ? 2 : -1 });
+    }
+  });
+
+  test("a data folder that cannot be closed to others stops the install before it changes anything", async () => {
+    const calls: Calls = [];
+    const refused = new Error("data directory is owned by another account");
+    const err: unknown = await install(deps(calls, { secureDataDir: () => Promise.reject(refused) })).catch((e: unknown) => e);
+    expect(err).toBe(refused);
+    expect(calls).toEqual([]);
+    expect(existsSync(join(data, "app"))).toBe(false);
+  });
+
+  test("an app folder that another user made stops the install before anything is built, stopped or put there", async () => {
+    const calls: Calls = [];
+    const refused = new Error("app folder is owned by another account");
+    const err: unknown = await install(deps(calls, { secureDir: () => Promise.reject(refused) })).catch((e: unknown) => e);
+    expect(err).toBe(refused);
+    expect(calls).toEqual(["secure"]);
+  });
+
+  test.skipIf(process.platform !== "win32")("with the real folder rights, an app folder and an exe that everyone could change belong to the user alone (Windows)", async () => {
+    const [app, exe] = [join(data, "app"), join(data, "app", "keyref.exe")];
+    mkdirSync(app, { recursive: true });
+    writeFileSync(exe, "binary-v1");
+    const icacls = (...args: string[]): void => expect(Bun.spawnSync(["icacls", ...args]).exitCode).toBe(0);
+    const rightsOf = (path: string): string => {
+      const file = join(root, `rights-${randomUUID()}.txt`);
+      icacls(path, "/save", file);
+      return readFileSync(file).toString("utf16le");
+    };
+    const OTHERS = /;(?:WD|BU|AU|BA|SY)\)/; // everyone, users, signed-in users, administrators, the system
+    icacls(data, "/grant", "*S-1-1-0:(OI)(CI)F");
+    icacls(exe, "/grant", "*S-1-1-0:(F)");
+    for (const path of [data, app, exe]) expect(rightsOf(path)).toContain(";WD)");
+    const saved = process.env.KEYREF_HOME;
+    process.env.KEYREF_HOME = data;
+    try {
+      const calls: Calls = [];
+      const result = await install(
+        deps(calls, {
+          platform: "win32",
+          secureDataDir: async () => {
+            await ensureDataDir();
+            console.info(`[win-acl] after the data folder alone, others keep rights: app folder ${OTHERS.test(rightsOf(app))}, old exe ${OTHERS.test(rightsOf(exe))}`);
+          },
+          secureDir,
+          restrict: restrictAccess,
+          build: async (out) => {
+            for (const path of [data, app, exe]) expect(rightsOf(path)).not.toMatch(OTHERS); // the old exe, before the new one is made
+            mkdirSync(join(out, ".."), { recursive: true });
+            writeFileSync(out, "binary-v2");
+          },
+        }),
+      );
+      expect(readFileSync(result.exe, "utf8")).toBe("binary-v2");
+      expect(rightsOf(result.exe)).not.toMatch(OTHERS);
+    } finally {
+      if (saved === undefined) delete process.env.KEYREF_HOME;
+      else process.env.KEYREF_HOME = saved;
+    }
+  });
+
+  // Reading through [Environment] turns %NAME% into its value, and writing it back loses the name for good.
+  test("the user PATH is read and written as it is stored, not through the values of its names", () => {
+    const script = powershellAddToPath();
+    expect(script).toContain("'DoNotExpandEnvironmentNames'");
+    expect(script).toContain("GetValueKind('Path')");
+    expect(script).not.toContain("EnvironmentVariable('Path'");
+  });
+
+  // The real script in a real PowerShell, on a registry key made for the test: never the PATH of the person who runs it.
+  describe.skipIf(process.platform !== "win32")("on a real registry key", () => {
+    // PowerShell reads each of these quotes as one that ends a text, so none of them may ever be part of the command
+    const APP = "C:\\Users\\O'Neil \u2018a\u2019 \u201Ab\u201B \u201Cc\u201D $(1+1) 한글\\app";
+    const pathAfter = async (setup: string): Promise<{ kind: string; path: string }> => {
+      const key = `Software\\keyref-test-${randomUUID()}`;
+      const add = powershellAddToPath(key);
+      const lines = [
+        `$t = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('${key}')`,
+        "try {",
+        setup,
+        add,
+        add, // the second time the folder is there
+        // base64: PowerShell 5.1 writes text in the code page of the computer
+        "$now = [string]$t.GetValueKind('Path') + '|' + [string]$t.GetValue('Path', '', 'DoNotExpandEnvironmentNames')",
+        "[Console]::Out.Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($now)))",
+        `} finally { $t.Close(); [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('${key}') }`,
+      ];
+      const res = await spawnCapture(["powershell", "-NoProfile", "-NonInteractive", "-Command", lines.join("\n")], { ...process.env, KEYREF_APP_DIR: APP });
+      expect(res.code).toBe(0);
+      const [kind = "", ...path] = Buffer.from(res.stdout, "base64").toString("utf8").split("|");
+      return { kind, path: path.join("|") };
+    };
+
+    test("names and other entries stay letter for letter, and the kind stays", async () => {
+      expect(await pathAfter("$t.SetValue('Path', '%USERPROFILE%\\bin;;C:\\Tools;', 'ExpandString')")).toEqual({ kind: "ExpandString", path: `%USERPROFILE%\\bin;;C:\\Tools;${APP}` });
+      expect(await pathAfter("$t.SetValue('Path', 'C:\\Tools', 'String')")).toEqual({ kind: "String", path: `C:\\Tools;${APP}` });
+    });
+
+    test("a user without a PATH gets one with only the app folder", async () => {
+      expect(await pathAfter("")).toEqual({ kind: "ExpandString", path: APP });
+    });
   });
 });

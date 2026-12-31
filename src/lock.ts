@@ -5,6 +5,7 @@ import * as fsp from "node:fs/promises";
 import { uptime } from "node:os";
 import { join } from "node:path";
 import { KeyrefError } from "./errors";
+import { processStartedAt } from "./platform";
 import { retryBusy } from "./retry";
 
 export type LockInfo = { pid: number; nonce: string; startedAt: number; bootAt: number };
@@ -28,6 +29,7 @@ export const nodeLockFs: LockFs = {
 export type LockDeps = {
   probe(): Promise<string | null>; // /v1/status instance of a running daemon, null when nothing answers
   pidAlive(pid: number): boolean;
+  pidStartedAt(pid: number): Promise<number | null>; // null: cannot be told
   now(): number;
   bootAt(): number;
   sleep(ms: number): Promise<void>;
@@ -42,6 +44,7 @@ const POLL_MS = 200;
 const EMPTY_LOCK_GRACE_MS = 10_000;
 const STARTING_GRACE_MS = 10_000;
 const BOOT_SKEW_MS = 120_000;
+const CLOCK_STEP_MS = 10_000; // the clock may step back between the start of a process and the file it writes
 const NONCE_BYTES = 16;
 // D102: a file another process is deleting answers these on Windows instead of ENOENT or EEXIST.
 const UNSETTLED_ON_WINDOWS: ReadonlySet<string> = new Set(["EPERM", "EACCES", "EBUSY"]);
@@ -76,6 +79,7 @@ function defaultDeps(): LockDeps {
   return {
     probe: defaultProbe,
     pidAlive: pidIsAlive,
+    pidStartedAt: processStartedAt,
     now: () => Date.now(),
     bootAt: () => Date.now() - uptime() * 1000,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -141,6 +145,12 @@ async function readLock(path: string, fs: LockFs): Promise<{ raw: string; mtimeM
   }
 }
 
+// The number of a process that ended goes to a new one (soon on Windows): a program that began clearly after the file was written did not write it.
+async function beganAfter(pid: number, writtenAt: number, deps: LockDeps): Promise<boolean> {
+  const startedAt = await deps.pidStartedAt(pid);
+  return startedAt !== null && startedAt - writtenAt > CLOCK_STEP_MS;
+}
+
 // probe first: a live daemon wins over any clock or pid reasoning (S8).
 // ownNonce: this start's nonce. A lock holding it is what this start wrote and failed to remove (L1); a lock with this
 // process's pid but another nonce belongs to another start in the same process and is judged like any other.
@@ -157,6 +167,7 @@ async function judge(path: string, deps: LockDeps, ownNonce: string): Promise<Ve
   const age = deps.now() - info.startedAt;
   if (age >= 0 && age < STARTING_GRACE_MS) return { kind: "wait" };
   if (Math.abs(info.bootAt - deps.bootAt()) > BOOT_SKEW_MS) return { kind: "stale", raw: found.raw };
+  if (await beganAfter(info.pid, info.startedAt, deps)) return { kind: "stale", raw: found.raw };
   throw new KeyrefError("unavailable", `keyref daemon pid ${info.pid} does not respond`);
 }
 
@@ -170,7 +181,8 @@ async function clearAbandonedTakeover(path: string, deps: LockDeps): Promise<voi
   } catch {
     // The owner is still writing; judged by the age fallback below.
   }
-  const owned = ownerPid !== null ? deps.pidAlive(ownerPid) : deps.now() - found.mtimeMs < EMPTY_LOCK_GRACE_MS;
+  const young = deps.now() - found.mtimeMs < EMPTY_LOCK_GRACE_MS;
+  const owned = ownerPid === null ? young : deps.pidAlive(ownerPid) && (young || !(await beganAfter(ownerPid, found.mtimeMs, deps)));
   if (owned) return;
   const again = await readLock(path, deps.fs);
   if (again !== null && again.raw === found.raw) await deps.fs.rm(path);

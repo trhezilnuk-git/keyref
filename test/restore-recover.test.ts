@@ -1,7 +1,7 @@
 // A restore that was cut (design 5.9). The data folder is copied before every git command of a restore: each copy is what a power
 // cut or a kill at that moment leaves. Started again from any of them, the vault is the one of before or the finished one.
 import { afterAll, afterEach, beforeAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, symlinkSync, utimesSync, writeFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, symlinkSync, utimesSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createLocalGit, type GitRunner } from "../src/git-tools";
 import { createRestore, type Recovered, type RestorePort } from "../src/restore";
@@ -65,13 +65,23 @@ async function clean(home: string, others = ""): Promise<void> {
   expect((await plain(["for-each-ref", "refs/keyref"], { cwd: vault })).stdout).toBe("");
   expect([marker(home), readdirSync(home).filter((n) => n.startsWith(".restore-"))]).toEqual([false, []]);
 }
+// Not cpSync: on Windows it opens what a link leads to, and the links here lead nowhere.
+function copyFolder(from: string, to: string): void {
+  mkdirSync(to);
+  for (const entry of readdirSync(from, { withFileTypes: true })) {
+    const [source, target] = [join(from, entry.name), join(to, entry.name)];
+    if (entry.isSymbolicLink()) symlinkSync(readlinkSync(source), target);
+    else if (entry.isDirectory()) copyFolder(source, target);
+    else copyFileSync(source, target);
+  }
+}
 const copier = (home: string, into: string): { copies: string[]; take(): void } => {
   const copies: string[] = [];
   return {
     copies,
     take() {
       const copy = join(world.root, `${into}-${copies.length}`);
-      cpSync(home, copy, { recursive: true });
+      copyFolder(home, copy);
       copies.push(copy);
     },
   };
@@ -173,7 +183,7 @@ async function halfDone(): Promise<{ home: string; before: Awaited<ReturnType<ty
   const { token } = await a.restore.preview(file);
   const home = join(world.root, "half");
   a.hook.current = async (args) => {
-    if (args[0] === "write-tree" && marker(a.home) && !existsSync(home)) cpSync(a.home, home, { recursive: true });
+    if (args[0] === "write-tree" && marker(a.home) && !existsSync(home)) copyFolder(a.home, home);
     return null;
   };
   await a.restore.apply(token, []);
@@ -210,7 +220,7 @@ test("a marker that cannot be read: what is not committed is undone; one of anot
   const { home, before } = await halfDone();
   const path = join(home, "restore-pending.json");
   const other = join(world.root, "other");
-  cpSync(home, other, { recursive: true });
+  copyFolder(home, other);
   writeFileSync(path, "{");
   expect(await startAgain(home).recover()).toBe("undone");
   expect(await vaultOf(home)).toEqual(before);
@@ -262,7 +272,7 @@ test("a link in the place of devices/: nothing is written through it, and the ma
   for (const what of [{ bytes }, { link: "/nowhere" }]) expect(await undo([{ path: `devices/${name}`, ...what }])).toBe("pending");
   expect(readdirSync(outside).sort()).toEqual(["linked", "theirs"]);
   expect(marker(home)).toBe(true);
-  rmSync(join(vault, "devices"));
+  renameSync(join(vault, "devices"), join(home, "link-moved-away")); // Bun cannot remove a junction with rmSync
   mkdirSync(join(vault, "devices"));
   expect(await undo([{ path: `devices/${name}`, bytes }])).toBe("undone");
   expect(readFileSync(join(vault, "devices", name), "utf8")).toBe("written");

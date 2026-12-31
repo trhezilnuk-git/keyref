@@ -59,10 +59,11 @@ async function writeMarker(dir: string): Promise<string> {
 // ---- choosing the folder ----
 
 // By identity, not by text: a disk that ignores case, or a link on the way, spells the same folder in many ways.
+// bigint: a file number of Windows has 64 bits, and as a plain number two folders made one after the other can look the same.
 async function isInside(dir: string, folder: string): Promise<boolean> {
-  const wanted = await fsp.stat(folder);
+  const wanted = await fsp.stat(folder, { bigint: true });
   for (let at = dir; ; at = dirname(at)) {
-    const here = await fsp.stat(at);
+    const here = await fsp.stat(at, { bigint: true });
     if (here.dev === wanted.dev && here.ino === wanted.ino) return true;
     if (dirname(at) === at) return false;
   }
@@ -162,6 +163,8 @@ export type FoundBackup = { path: string; name: string; at: string; bytes: numbe
 export async function findBackups(places: readonly { dir: string; disk: string | null }[], owner: Owner | null): Promise<FoundBackup[]> {
   const found = new Map<string, FoundBackup>();
   for (const { dir, disk } of places) {
+    // a link is not looked through: on a disk from somebody else it may lead to a server, which Windows would send the sign-in data to
+    if (!(await fsp.lstat(dir).then((s) => s.isDirectory(), () => false))) continue;
     for (const name of await fsp.readdir(dir).catch(() => [] as string[])) {
       const m = FILE_RE.exec(name);
       const path = join(dir, name);

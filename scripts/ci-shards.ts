@@ -3,6 +3,7 @@
 //   bun scripts/ci-shards.ts list <index> <count>   print the files of that shard, one per line
 // The files come from the list under test/, so a new test file is in a shard without a change here. Files run one after the
 // other on one machine (the daemon port 47653 is shared); shards do not share a machine.
+// The sync kill files are in no shard: ci.yml's sync-kill job runs each on its own machine (D177).
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { OWNER_QUERY_TIMEOUT_MS, TOOL_TIMEOUT_MS, runTool } from "../src/platform";
@@ -68,6 +69,11 @@ export function listTestFiles(root: string, dir = "test"): string[] {
   return found.sort();
 }
 
+// The files the shards run. A new kill file must be added to the sync-kill job: test/ci-shards.test.ts fails until it is there.
+export function shardFiles(root: string): string[] {
+  return listTestFiles(root).filter((file) => !file.startsWith("test/sync-kill-points"));
+}
+
 // Heaviest file first, each to the shard with the least work so far; ties go to the lower shard. Same input, same answer.
 export function splitIntoShards(files: readonly string[], count: number, weights: Readonly<Record<string, number>> = WEIGHTS): string[][] {
   if (!Number.isInteger(count) || count < 1) throw new Error(`shard count must be a whole number of 1 or more, got ${count}`);
@@ -93,7 +99,7 @@ export function shardOf(files: readonly string[], index: number, count: number):
 
 async function main(argv: string[]): Promise<number> {
   const [mode, indexText, countText] = argv;
-  const files = shardOf(listTestFiles(process.cwd()), Number(indexText), Number(countText));
+  const files = shardOf(shardFiles(process.cwd()), Number(indexText), Number(countText));
   if (mode === "list") {
     console.log(files.join("\n"));
     return 0;

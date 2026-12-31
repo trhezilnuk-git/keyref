@@ -134,6 +134,7 @@ describe("another computer's name next to its id", () => {
   const base = { at: AT, action: "resolve", ref: "keyref://mail/token?mcp=keyref", projectId: "p1" };
   test("the record shows the name, this computer is marked, an unknown one shows the first 8 characters of its id", async () => {
     const audit = await import(`../ui/audit-view.js?as-module`.toString());
+    audit.forgetAudit(); // another test file may have drawn a list in the same process
     const items = [
       { ...base, deviceId: "11111111-aaaa", deviceName: "Office", thisDevice: true, deviceMark: null },
       { ...base, deviceId: "22222222-bbbb-4ccc", deviceName: "Office", thisDevice: false, deviceMark: "22222222" },
