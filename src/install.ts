@@ -28,6 +28,8 @@ export type InstallDeps = {
   pidAlive(pid: number): boolean;
   setAutostart(on: boolean): Promise<void>;
   autostartOn(): Promise<boolean>; // whether login starts keyref now, so a failed install can leave it as it was
+  secureDataDir(): Promise<unknown>; // makes the data folder, or refuses one that is not this user's, and closes it to others
+  restrict(path: string): Promise<void>; // closes one file or folder to others
   startDaemon(exe: string): Promise<void>; // starts the daemon of that exe and returns when the start has ended
   run: RunTool;
   sleep(ms: number): Promise<void>;
@@ -44,12 +46,12 @@ export function exeName(platform: NodeJS.Platform): string {
 }
 
 // The PATH is read and written in the registry, as it is stored: [Environment] gives the values of names such as
-// %USERPROFILE%, and writing those back would lose the names. `key` is another key only in tests.
-export function powershellAddToPath(dir: string, key = "Environment"): string {
-  const quoted = `'${dir.replaceAll("'", "''")}'`;
+// %USERPROFILE%, and writing those back would lose the names. The folder comes in KEYREF_APP_DIR, never in the command text:
+// PowerShell ends a text at curly quotes too. `key` is another key only in tests.
+export function powershellAddToPath(key = "Environment"): string {
   return [
     "$ErrorActionPreference = 'Stop'", // a refused write must end with an error code
-    `$d = ${quoted}`,
+    "$d = $env:KEYREF_APP_DIR",
     `$k = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('${key}')`,
     "$p = [string]$k.GetValue('Path', '', 'DoNotExpandEnvironmentNames')",
     "if (([Environment]::ExpandEnvironmentVariables($p) -split ';') -notcontains $d) {",
@@ -150,13 +152,22 @@ async function linkOnMac(deps: InstallDeps, exe: string): Promise<string[]> {
 }
 
 async function registerOnWindows(deps: InstallDeps, appDir: string): Promise<string[]> {
-  const res = await deps.run("powershell", ["-NoProfile", "-NonInteractive", "-Command", powershellAddToPath(appDir)]);
+  const res = await deps.run("powershell", ["-NoProfile", "-NonInteractive", "-Command", powershellAddToPath()], { ...process.env, KEYREF_APP_DIR: appDir });
   return res.code === 0
     ? [`${appDir} was added to your user PATH; open a new terminal to use keyref.`]
     : [`Could not add ${appDir} to your user PATH; add it by hand.`];
 }
 
 export async function install(deps: InstallDeps): Promise<InstallResult> {
+  const appDir = join(deps.dataDir, "app");
+  const target = join(appDir, exeName(deps.platform));
+  // First, so nobody else can change the exe between its making and its start (KEYREF_HOME may be a place others can write in).
+  // The exe that is there may have rights of its own, and it stays when the swap fails. On macOS the mode of a private file has no right to run.
+  await deps.secureDataDir();
+  await fsp.mkdir(appDir, { recursive: true });
+  await deps.restrict(appDir);
+  if (deps.platform === "win32" && (await exists(target))) await deps.restrict(target);
+
   const built = join(deps.repoRoot, "dist", exeName(deps.platform));
   await fsp.mkdir(dirname(built), { recursive: true });
   await deps.build(built);
@@ -166,9 +177,6 @@ export async function install(deps: InstallDeps): Promise<InstallResult> {
   let stopped = await stopDaemon(deps);
   await deps.setAutostart(false);
 
-  const appDir = join(deps.dataDir, "app");
-  const target = join(appDir, exeName(deps.platform));
-  await fsp.mkdir(appDir, { recursive: true });
   await removeStaleStaged(appDir, exeName(deps.platform));
   try {
     await swapExe(deps, built, target, async () => {
