@@ -69,7 +69,7 @@ describe("the sealed file", () => {
     expect(openDeviceName(sealed, k, deviceNamePath(OTHER), ID)).toBeNull(); // another path
     expect(openDeviceName(sealed, k, deviceNamePath(OTHER), OTHER)).toBeNull(); // another id: the associated data is path + id
     expect(openDeviceName(sealed, keys(), path, ID)).toBeNull();
-    expect(openDeviceName(sealed.replace(/"tag":"./, '"tag":"A'), k, path, ID)).toBeNull();
+    expect(openDeviceName(sealed.replace(/"tag":"(.)/, (_, first: string) => `"tag":"${first === "A" ? "B" : "A"}`), k, path, ID)).toBeNull();
   });
   test("a file for another id, an extra field or a date more than one day ahead is refused", () => {
     const k = keys();
