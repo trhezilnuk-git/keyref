@@ -77,8 +77,8 @@ describe("what it does to the computer", () => {
   test("changes no setting of Windows, asks for no administrator, and never touches a repository or a token", () => {
     expect(program).not.toMatch(/Set-ExecutionPolicy|RunAs|Unblock-File|Set-MpPreference|Invoke-Expression|\biex\b|auth token|auth login|repo create|git[^\n]* (?:push|clone|fetch|pull)\b/i);
     expect(program.split("\n").filter((line) => line.includes("HKLM:")).every((line) => line.includes("Get-ItemProperty"))).toBe(true);
-    // the user PATH is the one value it writes itself; autostart is written by install-app
-    expect(program.match(/\.SetValue\(|Set-ItemProperty|New-ItemProperty|reg add/g)).toEqual([".SetValue("]);
+    // install-app writes the user PATH and autostart (src/install.ts, src/platform.ts): one rule for each, so this file writes neither
+    expect(program).not.toMatch(/\.SetValue\(|Set-ItemProperty|New-ItemProperty|reg add|SetEnvironmentVariable/);
     expect(program).toContain("'DoNotExpandEnvironmentNames'");
   });
   test("puts git where keyref looks for it, and reads the autostart entry and the sync line as keyref writes them", () => {
@@ -86,6 +86,14 @@ describe("what it does to the computer", () => {
     expect(program).toContain("$GitDir = Join-Path $env:LOCALAPPDATA 'Programs\\Git'");
     expect(program).toContain("$GitExe = Join-Path $GitDir 'cmd\\git.exe'");
     expect(dirs).toContain(win32.join("C:\\L", "Programs\\Git", "cmd"));
+    // the same places in the same order, after PATH: a git that keyref will use is not downloaded again
+    const places = defaultToolDirs("win32", { ProgramFiles: "$env:ProgramFiles", "ProgramFiles(x86)": "${env:ProgramFiles(x86)}", LOCALAPPDATA: "$env:LOCALAPPDATA" }).filter((d) => d.endsWith("\\Git\\cmd"));
+    expect(places.map((d) => d.split("\\")[0])).toEqual(["$env:ProgramFiles", "${env:ProgramFiles(x86)}", "$env:LOCALAPPDATA"]);
+    const find = /function Find-Git \{([\s\S]*?)\n\}/.exec(program)![1]!;
+    const order = ["Get-OnPath 'git.exe'", "$env:ProgramFiles", "${env:ProgramFiles(x86)}", "$GitExe"].map((word) => find.indexOf(word));
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(find).toContain("'Git\\cmd\\git.exe'");
     expect(windowsAutostartCommand("X")).toBe('"X" status');
     expect(program).toContain('$autostart -eq "`"$Exe`" status"');
     expect(program).toContain(`'${HERE_ONLY}' {`);

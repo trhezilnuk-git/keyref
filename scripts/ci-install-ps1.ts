@@ -3,8 +3,10 @@
 // file from the internet.
 //   0. without -AllowAdmin it stops: the runner's account is an administrator
 //   1. `-Check` before anything is installed: it reports problems and changes nothing
-//   2. install without git and Bun on PATH: both come from their official releases, and `keyref status` answers in a new window
-//   3. first setup and one made-up key on the screen's own addresses, so git really saves a vault (keys and password are made here, never printed)
+//   2. install on a computer without git and Bun (none on PATH, empty Program Files): both come from their official releases, that MinGit is
+//      the one git keyref finds, and `keyref status` answers in a new window
+//   3. with that git alone: first setup, one made-up key, a sync, `keyref init` in a git repository and a file backup, on the screen's own
+//      addresses (keys and password are made here, never printed)
 //   4. install again with git and Bun on PATH (the update): the data files are the same, `-Check` reports 0 problems
 // It refuses to run outside a GitHub Actions runner: the install registers autostart and changes the user PATH of whoever runs it.
 import { randomBytes } from "node:crypto";
@@ -14,12 +16,15 @@ import { basename, join, resolve } from "node:path";
 import { setAutostart } from "../src/platform";
 import { WEB_PORT } from "../src/protocol";
 import { ACCESS_KEY_FILE, ACCESS_KEY_HEADER } from "../src/web-access";
+import { daemonEnv } from "../src/client";
+import { findTool } from "../src/git-tools";
 import { assertCi, diffSnapshots, expectStatus, run, snapshotData, stopDaemon, waitUntilStopped, type Snapshot } from "./ci-install-check";
 
 const INSTALL_TIMEOUT_MS = 240_000; // two downloads of about 50 MB, the packages and the build
 const CHECK_TIMEOUT_MS = 60_000;
 const TOOL_TIMEOUT_MS = 60_000;
 const QUIET_TRIES = 10;
+const APPROVAL_POLL_MS = 200;
 const NOT_IN_THE_ZIP = new Set([".git", "node_modules", "dist"]);
 const PATH_ENTRY = "%USERPROFILE%\\keyref-ci-entry"; // a name in the user PATH must stay a name
 
@@ -68,22 +73,59 @@ export async function quietSnapshot(sync: () => Promise<unknown>, snapshot: () =
   throw new Error(`the data does not get quiet: ${changed.join(", ")}`);
 }
 
-// Returns the call that syncs, as the sync button does.
-async function firstSetup(dataDir: string): Promise<() => Promise<unknown>> {
+export type App = { command: readonly string[]; dataDir: string; env: Env };
+
+// `keyref init` in a new git repository asks the screen, and `approve` answers there. It asks git whether .env stays out of the repository.
+async function initProject(app: App, project: string, git: string, approve: () => Promise<boolean>): Promise<void> {
+  await fsp.mkdir(project);
+  await fsp.writeFile(join(project, ".gitignore"), ".env\n");
+  const made = Bun.spawnSync([git, "init", "-q"], { cwd: project, env: app.env });
+  if (made.exitCode !== 0) throw new Error(`git init failed: ${made.stderr.toString()}`);
+  const init = Bun.spawn([...app.command, "init"], { cwd: project, env: app.env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: TOOL_TIMEOUT_MS });
+  const said = Promise.all([new Response(init.stdout).text(), new Response(init.stderr).text()]);
+  while (init.exitCode === null && init.signalCode === null && !(await approve())) await Bun.sleep(APPROVAL_POLL_MS);
+  if ((await init.exited) !== 0) throw new Error(`keyref init failed (exit ${init.exitCode})\n${(await said).join("\n")}`);
+  if (!existsSync(join(project, ".env"))) throw new Error("keyref init made no .env");
+  process.stdout.write("keyref init: a git repository was connected with the same git\n");
+}
+
+// All that keyref does with git on a new computer. Returns the call that syncs, as the sync button does.
+export async function useApp(app: App, root: string, git: string): Promise<() => Promise<unknown>> {
+  const { dataDir } = app;
   const origin = `http://127.0.0.1:${WEB_PORT}`;
   const key = (await fsp.readFile(join(dataDir, ACCESS_KEY_FILE), "utf8")).trim();
   let session = "";
-  const post = async (path: string, body: object): Promise<Record<string, unknown>> => {
+  const ask = async (method: string, path: string, body?: object): Promise<Record<string, unknown>> => {
     const headers = { [ACCESS_KEY_HEADER]: key, origin, "content-type": "application/json", ...(session ? { authorization: `Bearer ${session}` } : {}) };
-    const res = await fetch(`${origin}${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+    const res = await fetch(`${origin}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
     if (!res.ok) throw new Error(`first setup: ${path} answered ${res.status}`); // the body is never printed: it can hold the initial key
     return (await res.json()) as Record<string, unknown>;
   };
+  const post = (path: string, body: object): Promise<Record<string, unknown>> => ask("POST", path, body);
+  const password = randomBytes(18).toString("base64url");
   const { pendingId, initialKey } = await post("/web/setup/new", {});
-  session = String((await post("/web/setup/new/confirm", { pendingId, initialKey, password: randomBytes(18).toString("base64url"), places: ["paper", "safe"] })).session);
+  session = String((await post("/web/setup/new/confirm", { pendingId, initialKey, password, places: ["paper", "safe"] })).session);
   await post("/web/secrets", { service: "ci", name: "made-up", value: randomBytes(18).toString("base64url"), description: "made up in CI", envName: null });
-  process.stdout.write("first setup: the vault was made with the git that install.ps1 installed, and it holds one key\n");
-  return () => post("/web/sync", {});
+  const sync = (): Promise<unknown> => post("/web/sync", {});
+  await sync();
+  process.stdout.write("first setup: the vault holds one key, and a sync ended\n");
+
+  await initProject(app, join(root, "project"), git, async () => {
+    const { items } = (await ask("GET", "/web/approvals")) as { items: { id: string; kind: string }[] };
+    const asked = items.find((item) => item.kind === "init");
+    if (asked !== undefined) await post(`/web/approvals/${asked.id}`, { password, decision: "approve" });
+    return asked !== undefined;
+  });
+
+  const place = join(root, "backup place");
+  await fsp.mkdir(place);
+  await post("/web/backup/folder", { password, path: place, acceptCloud: true });
+  const { file } = (await post("/web/backup/now", {})) as { file: string };
+  const made = (await fsp.readdir(join(place, "keyref-backup"))).filter((name) => name.endsWith(".krbak"));
+  if (made.length === 0) throw new Error("the backup made no file");
+  await post("/web/backup/folder/off", { password }); // a backup at a time of its own would change the data that is compared next
+  process.stdout.write(`file backup: ${basename(file)}\n`);
+  return sync;
 }
 
 async function main(): Promise<void> {
@@ -93,18 +135,21 @@ async function main(): Promise<void> {
   const home = join(root, "home");
   const folder = join(root, "keyref main 한글");
   const dataDir = join(local, "keyref");
-  for (const dir of [local, home]) await fsp.mkdir(dir);
+  const noPrograms = join(root, "no programs"); // the runner has a git in Program Files, where keyref looks after PATH
+  const minGit = join(local, "Programs", "Git", "cmd", "git.exe");
+  for (const dir of [local, home, noPrograms]) await fsp.mkdir(dir);
   const repo = resolve(import.meta.dir, "..");
   await fsp.cp(repo, folder, { recursive: true, filter: (from) => !NOT_IN_THE_ZIP.has(basename(from)) });
   const own = { HOME: home, USERPROFILE: home, LOCALAPPDATA: local, APPDATA: join(root, "roaming"), KEYREF_NO_BROWSER: "1" };
   const full = windowEnv(process.env, own);
-  const bare = windowEnv(process.env, { ...own, PATH: systemPath(process.env.SystemRoot ?? "C:\\Windows") });
+  const bare = windowEnv(process.env, { ...own, PATH: systemPath(process.env.SystemRoot ?? "C:\\Windows"), ProgramFiles: noPrograms, "ProgramFiles(x86)": noPrograms });
+  const gitOfDaemon = (): string | null => findTool("git", { env: daemonEnv(bare) });
   // the platform code this script uses (the end) reads these from process.env
   Object.assign(process.env, own);
   process.chdir(folder);
   try {
     await powershell("mark the files", `Get-ChildItem -LiteralPath '${folder}' -Recurse -File | ForEach-Object { Set-Content -LiteralPath $_.FullName -Stream Zone.Identifier -Value '[ZoneTransfer]','ZoneId=3' }`, full);
-    await powershell("add a PATH entry", `$k = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment'); $k.SetValue('Path', ([string]$k.GetValue('Path', '', 'DoNotExpandEnvironmentNames')).TrimEnd(';') + ';${PATH_ENTRY}', 'ExpandString')`, full);
+    await powershell("add a PATH entry", `$k = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment'); $k.SetValue('Path', ([string]$k.GetValue('Path', '', 'DoNotExpandEnvironmentNames')).TrimEnd(';') + ';${PATH_ENTRY}', 'String')`, full); // not the kind Windows gives by itself, so a kept kind shows
     // for the guide: what a person sees who leaves -ExecutionPolicy Bypass out. The answer depends on the computer, so it is only printed.
     const plain = await run("without Bypass", ["powershell", "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", "install.ps1", "-Check", "-AllowAdmin"], full, CHECK_TIMEOUT_MS);
     process.stdout.write(`--- with RemoteSigned instead of Bypass (exit ${plain.code})\n${plain.out.slice(0, 400)}\n`);
@@ -119,10 +164,13 @@ async function main(): Promise<void> {
     mustSay("check before the install", await installPs1("check before the install", bare, ["-Check", "-AllowAdmin", "-Lang", "en"], 1, CHECK_TIMEOUT_MS), ["The keyref app is not installed.", "git is missing"]);
     if (existsSync(dataDir) || existsSync(join(local, "keyref-install"))) throw new Error("the check made a folder");
 
+    if (gitOfDaemon() !== null) throw new Error(`keyref already finds a git before the install: ${gitOfDaemon()}`);
     const first = await installPs1("install without git and Bun", bare, ["-Yes", "-AllowAdmin", "-Lang", "ko"], 0, INSTALL_TIMEOUT_MS);
-    mustSay("install without git and Bun", first, ["받는 중: git", "받는 중: Bun", "첫 설정 화면을 엽니다", "[5/5] 점검과 첫 설정 … 됨"]);
+    mustSay("install without git and Bun", first, ["받는 중: git", "받는 중: Bun", "첫 설정 화면을 엽니다", "[5/5] 점검과 첫 설정 … 됨", minGit]);
+    if (gitOfDaemon()?.toLowerCase() !== minGit.toLowerCase()) throw new Error(`keyref does not use the git that install.ps1 installed: ${gitOfDaemon()}`);
+    process.stdout.write("git: the one install.ps1 installed is the only one keyref finds\n");
     await expectStatus("new window after the install", home, bare);
-    const sync = await firstSetup(dataDir);
+    const sync = await useApp({ command: [join(dataDir, "app", "keyref.exe")], dataDir, env: bare }, root, minGit);
     await fsp.writeFile(join(dataDir, "canary.txt"), "ci canary, not a secret\n");
     const before = await quietSnapshot(sync, () => snapshotData(dataDir));
     for (const part of [/^vault\/records\/[0-9a-f]{64}\.json$/, /^vault\/\.git\/refs\/heads\/vault$/, /^canary\.txt$/]) {
@@ -141,7 +189,9 @@ async function main(): Promise<void> {
     const entries = userPath.split(";");
     if (!entries.includes(PATH_ENTRY)) throw new Error("the install replaced a name in the user PATH by its value");
     if (entries.filter((e) => e === join(dataDir, "app")).length !== 1) throw new Error("the app folder is not in the user PATH exactly once");
-    process.stdout.write("user PATH: the app folder is there once and the other entries are as they were\n");
+    const kind = await powershell("read the kind of the user PATH", "[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment').GetValueKind('Path')", full);
+    if (kind.trim() !== "String") throw new Error(`the install changed the kind of the user PATH to ${kind.trim()}`);
+    process.stdout.write("user PATH: the app folder is there once, and the other entries and the kind are as they were\n");
   } finally {
     await stopDaemon(dataDir);
     await waitUntilStopped(dataDir);

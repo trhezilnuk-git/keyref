@@ -144,7 +144,7 @@ describe("the guide answers install.sh", () => {
   test("the check card runs the check that changes nothing and names the words it prints", () => {
     for (const lang of LANGS) {
       const run = item(lang, "check-run");
-      expect(commands(run.html)).toEqual(["cd ~/Downloads/keyref-main\nbash install.sh --check"]);
+      expect(commands(run.html)).toEqual(["cd ~/Downloads/keyref-main\nbash install.sh --check", "powershell -ExecutionPolicy Bypass -File install.ps1 -Check"]);
       for (const words of lang === "ko" ? ["[문제]", "해결", "문제 0건"] : ["[problem]", "Fix", "0 problem(s)"]) expect([lang, words, text(run.html).includes(words)]).toEqual([lang, words, true]);
     }
   });

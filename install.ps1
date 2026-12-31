@@ -272,10 +272,17 @@ function Get-ToolVersion([string]$Exe) {
 }
 function Test-Version([string]$Found, [string]$Needed) { $Found -and ([version]$Found -ge [version]$Needed) }
 function Get-OnPath([string]$Name) { (Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source }
-# The git that keyref itself will use: the one on PATH, else the one in the folder src/git-tools.ts looks in ($GitExe).
+# The git that keyref itself will use: the one on PATH, else one in the folders src/git-tools.ts looks in, in its order.
 function Find-Git {
   $found = Get-OnPath 'git.exe'
-  if ($found) { $found } elseif (Test-Path -LiteralPath $GitExe) { $GitExe }
+  if ($found) { return $found }
+  foreach ($base in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+    if ($base) {
+      $exe = Join-Path $base 'Git\cmd\git.exe'
+      if (Test-Path -LiteralPath $exe) { return $exe }
+    }
+  }
+  if (Test-Path -LiteralPath $GitExe) { $GitExe }
 }
 function Find-Bun {
   foreach ($exe in @((Get-OnPath 'bun.exe'), (Join-Path $env:USERPROFILE '.bun\bin\bun.exe'), $BunExe)) {
@@ -295,7 +302,7 @@ function Get-UserPath($Key) { [string]$Key.GetValue('Path', '', 'DoNotExpandEnvi
 function Test-UserPath {
   $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
   if (-not $key) { return $false }
-  try { ((Get-UserPath $key) -split ';') -contains $AppDir } finally { $key.Close() }
+  try { ([Environment]::ExpandEnvironmentVariables((Get-UserPath $key)) -split ';') -contains $AppDir } finally { $key.Close() }
 }
 
 # ---- step 1: Windows ----
@@ -407,16 +414,6 @@ function Step-Bun {
 
 # ---- step 4: the app ----
 # Before `install-app`, which adds the folder only when it is missing: that way writes the whole PATH back with every %NAME% replaced.
-function Add-UserPath {
-  if (Test-UserPath) { return }
-  $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
-  try {
-    $key.SetValue('Path', ((Get-UserPath $key).TrimEnd(';') + ';' + $AppDir).TrimStart(';'), 'ExpandString')
-  } finally {
-    $key.Close()
-  }
-  [Environment]::SetEnvironmentVariable('KEYREF_INSTALL', '', 'User') # removes a name that is not there: this tells Windows to read PATH again
-}
 function Step-App {
   Write-Step 4 'app' 'working'
   $path = $env:Path
@@ -425,7 +422,6 @@ function Step-App {
   try {
     & $Bun install --frozen-lockfile --ignore-scripts | Out-Host
     if ($LASTEXITCODE -ne 0) { Stop-Step 4 'app' (T 'app.bun.why') (T 'win.appbun.todo') }
-    Add-UserPath
     & $Bun run install-app | Out-Host
     if ($LASTEXITCODE -ne 0) { Stop-Step 4 'app' (T 'app.build.why') (T 'app.build.todo') }
   } finally {

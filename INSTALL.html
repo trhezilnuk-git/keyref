@@ -457,7 +457,7 @@ html:not(.js) .item { border-top: 1px solid var(--line); }
   <ol class="steps">
     <li>keyref 저장소를 엽니다. <a href="https://github.com/trhezilnuk-git/keyref" target="_blank" rel="noopener noreferrer">https://github.com/trhezilnuk-git/keyref</a></li>
     <li>초록색 <span class="ui">Code</span> 단추를 누르고 <span class="ui">Download ZIP</span>을 누릅니다.</li>
-    <li>다운로드 폴더의 ZIP을 두 번 눌러 풉니다. 이미 풀려 있으면 넘어갑니다.</li>
+    <li>다운로드 폴더의 ZIP을 두 번 눌러 풉니다. Windows는 오른쪽 단추 › <span class="ui">압축 풀기</span>. 이미 풀렸으면 넘어갑니다.</li>
   </ol>
     <h4 class="item-sub">이렇게 되면 성공</h4>
   <p>다운로드 폴더에 <code>keyref-main</code> 폴더가 있습니다. 점검할 때 다시 쓰니 지우지 않습니다.</p>
@@ -482,7 +482,7 @@ html:not(.js) .item { border-top: 1px solid var(--line); }
   <ol class="steps">
     <li>Open the keyref repository. <a href="https://github.com/trhezilnuk-git/keyref" target="_blank" rel="noopener noreferrer">https://github.com/trhezilnuk-git/keyref</a></li>
     <li>Press the green <span class="ui">Code</span> button, then <span class="ui">Download ZIP</span>.</li>
-    <li>In your Downloads folder, double-click the ZIP file to open it. Skip this if it is already a folder.</li>
+    <li>In your Downloads folder, double-click the ZIP file to open it. On Windows, right-click it › <span class="ui">Extract All</span>. Skip this if it is already a folder.</li>
   </ol>
     <h4 class="item-sub">It worked if</h4>
   <p>Your Downloads folder has a <code>keyref-main</code> folder. Keep it: you use it again to check the app.</p>
@@ -539,7 +539,7 @@ bash install.sh</code></pre></div>
     <h4 class="item-sub">이렇게 되면 성공</h4>
   <p>브라우저에 <span class="ui">keyref 시작하기</span>가 열립니다.</p>
     <h4 class="item-sub">안 될 때</h4>
-  <p>막힐 때와 점검, 새 버전, 삭제는 <code>README.md</code>의 Windows 절을 봅니다.</p>
+  <p>막힐 때, 새 버전, 삭제는 <code>README.md</code>의 Windows 절을 봅니다.</p>
     </article>
   </li>
   </ol>
@@ -587,7 +587,7 @@ bash install.sh</code></pre></div>
     <h4 class="item-sub">It worked if</h4>
   <p><span class="ui">Start keyref</span> opens in your browser.</p>
     <h4 class="item-sub">If it does not work</h4>
-  <p>If Windows blocks it, and for checking, updating and removing, see the Windows section of <code>README.md</code>.</p>
+  <p>If Windows blocks it, and for updating and removing, see the Windows section of <code>README.md</code>.</p>
     </article>
   </li>
   </ol>
@@ -1244,7 +1244,7 @@ keyref init --add-gitignore</code></pre></div>
     <a class="entry-link" href="#r-key"><span class="entry-b"><span class="entry-t">최초 키를 잃었을 때</span><span class="entry-s">앱이 아직 열릴 때 새 금고로 옮깁니다.</span></span></a>
     <article class="item" lang="ko" data-home="r-key" aria-labelledby="r-key-h">
     <h3 class="item-h" id="r-key-h">최초 키를 잃었을 때</h3>
-  <div class="note danger"><strong>비밀번호까지 잃으면 되살릴 방법이 없습니다.</strong> 그때는 키를 받은 곳에서 키를 모두 새로 받아야 합니다.</div>
+  <div class="note danger"><strong>비밀번호까지 잃으면 되살릴 방법이 없습니다.</strong> 그때는 받은 곳에서 키를 모두 새로 받습니다.</div>
     <h4 class="item-sub">할 일</h4>
   <ol class="steps">
     <li>키를 하나씩 골라 <span class="ui">클립보드에 복사</span>를 누르고 비밀번호 관리자에 잠시 넣어 둡니다.</li>
@@ -1452,9 +1452,11 @@ rm ~/.local/bin/keyref</code></pre></div>
     <li>아래 두 줄을 실행합니다. 바뀌는 것은 없습니다.
       <div class="cmd"><div class="cmd-bar"><span>터미널</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>cd ~/Downloads/keyref-main
 bash install.sh --check</code></pre></div>
+      Windows는 <a href="#install-windows">설치한 폴더</a>에서 합니다.
+      <div class="cmd"><div class="cmd-bar"><span>PowerShell</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>powershell -ExecutionPolicy Bypass -File install.ps1 -Check</code></pre></div>
     </li>
     <li><code>[문제]</code> 줄 아래의 <code>해결</code>을 그대로 합니다.</li>
-    <li>모르겠으면 <a href="#start-decide">도움 한 줄</a>과 함께 점검 결과를 AI에게 붙여 넣습니다. 결과에는 키 값이 없습니다.</li>
+    <li>모르겠으면 <a href="#start-decide">도움 한 줄</a>과 점검 결과를 AI에게 붙여 넣습니다. 키 값은 없습니다.</li>
   </ol>
     <h4 class="item-sub">이렇게 되면 성공</h4>
   <p><code>문제 0건</code>이 나옵니다.</p>
@@ -1468,12 +1470,12 @@ bash install.sh --check</code></pre></div>
     <thead><tr><th scope="col">화면의 말</th><th scope="col">할 일</th></tr></thead>
     <tbody>
       <tr><th scope="row">백업이 없습니다</th><td><a href="#backup-file">백업</a>을 켭니다.</td></tr>
-      <tr><th scope="row">○일째 백업하지 못했습니다, 백업하지 못했습니다</th><td>백업하던 USB를 꽂습니다. 저절로 다시 백업합니다.</td></tr>
+      <tr><th scope="row">○일째 백업하지 못했습니다, 백업하지 못했습니다</th><td>백업하던 USB를 꽂으면 다시 백업합니다.</td></tr>
       <tr><th scope="row">저장 멈춤, 끊긴 복구를 되돌리지 못해</th><td>필요 없는 파일을 지우고 <span class="ui">다시 시도</span>를 누릅니다. 안 되면 컴퓨터를 다시 켭니다.</td></tr>
       <tr><th scope="row">올리기 멈춤, GitHub에 올리기를 멈췄습니다</th><td><a href="#github-stop">저장소 확인에서 멈췄을 때</a>를 봅니다.</td></tr>
       <tr><th scope="row">GitHub에 올리기 전에 답을 기다립니다</th><td><span class="ui">본인 계정인지 답하기</span>를 누릅니다. 내 계정일 때만 네를 고릅니다.</td></tr>
-      <tr><th scope="row">동기화 대기</th><td>저절로 올라가니 기다립니다.</td></tr>
-      <tr><th scope="row">오프라인</th><td>인터넷을 연결합니다. 저절로 이어집니다.</td></tr>
+      <tr><th scope="row">동기화 대기</th><td>기다리면 올라갑니다.</td></tr>
+      <tr><th scope="row">오프라인</th><td>인터넷을 연결합니다.</td></tr>
       <tr><th scope="row">인증이 필요함</th><td><a href="#gh-signin">GitHub에 다시 로그인</a>합니다.</td></tr>
       <tr><th scope="row">비공개가 아님</th><td><a href="#gh-private">비공개로</a> 바꿉니다.</td></tr>
       <tr><th scope="row">기록이 되돌려짐, 기록이 손상됨, 동기화가 멈춤</th><td>아무것도 지우지 말고 <a href="#start-decide">AI에게 도움</a>을 받습니다.</td></tr>
@@ -1533,14 +1535,17 @@ bash install.sh --check</code></pre></div>
     <li><span class="ui">GitHub 백업 켜기</span>를 눌러 <a href="#setup-github">내 저장소 주소</a>를 다시 넣습니다.</li>
     <li>또 멈추면 바뀐 설정을 찾습니다.
       <div class="cmd"><div class="cmd-bar"><span>터미널</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>git -C ~/Library/Application\ Support/keyref/vault config --local --name-only --get-regexp '^(url|http)\.'</code></pre></div>
+      <div class="cmd"><div class="cmd-bar"><span>PowerShell</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>$env:Path += ";$env:LOCALAPPDATA\Programs\Git\cmd"
+git -C "$env:LOCALAPPDATA\keyref\vault" config --local --name-only --get-regexp '^(url|http)\.'</code></pre></div>
     </li>
     <li>나온 이름을 하나씩 <code>&lt;이름&gt;</code> 자리에 넣어 지우고 <span class="ui">다시 확인</span>을 누릅니다.
       <div class="cmd"><div class="cmd-bar"><span>터미널</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>git -C ~/Library/Application\ Support/keyref/vault config --local --unset-all "&lt;이름&gt;"</code></pre></div>
+      <div class="cmd"><div class="cmd-bar"><span>PowerShell</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>git -C "$env:LOCALAPPDATA\keyref\vault" config --local --unset-all "&lt;이름&gt;"</code></pre></div>
     </li>
   </ol>
     <h4 class="item-sub">이렇게 되면 성공</h4>
   <p>1분쯤 뒤 화면 위쪽에 <span class="ui">내 GitHub에 올림</span>이 보입니다.</p>
-  <p>내가 바꾼 적이 없다면 이 컴퓨터에 모르는 프로그램이 있는지 살펴봅니다.</p>
+  <p>내가 바꾸지 않았다면 모르는 프로그램이 있는지 살펴봅니다.</p>
     </article>
   </li>
   </ol>
@@ -1559,6 +1564,8 @@ bash install.sh --check</code></pre></div>
     <li>Run the two lines below. They change nothing.
       <div class="cmd"><div class="cmd-bar"><span>Terminal</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>cd ~/Downloads/keyref-main
 bash install.sh --check</code></pre></div>
+      On Windows, run this line in <a href="#install-windows-en">the folder you installed from</a>.
+      <div class="cmd"><div class="cmd-bar"><span>PowerShell</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>powershell -ExecutionPolicy Bypass -File install.ps1 -Check</code></pre></div>
     </li>
     <li>Do what <code>Fix</code> says under each <code>[problem]</code> line.</li>
     <li>If you are not sure, paste the result to your AI with <a href="#start-decide-en">the help line</a>. The result has no key values.</li>
@@ -1640,9 +1647,12 @@ bash install.sh --check</code></pre></div>
     <li>Press <span class="ui">Turn on GitHub backup</span> and put in <a href="#setup-github-en">your repository address</a> again.</li>
     <li>If it stops again, find the changed settings.
       <div class="cmd"><div class="cmd-bar"><span>Terminal</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>git -C ~/Library/Application\ Support/keyref/vault config --local --name-only --get-regexp '^(url|http)\.'</code></pre></div>
+      <div class="cmd"><div class="cmd-bar"><span>PowerShell</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>$env:Path += ";$env:LOCALAPPDATA\Programs\Git\cmd"
+git -C "$env:LOCALAPPDATA\keyref\vault" config --local --name-only --get-regexp '^(url|http)\.'</code></pre></div>
     </li>
     <li>Put each name it shows in place of <code>&lt;name&gt;</code> to remove it, then press <span class="ui">Check again</span>.
       <div class="cmd"><div class="cmd-bar"><span>Terminal</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>git -C ~/Library/Application\ Support/keyref/vault config --local --unset-all "&lt;name&gt;"</code></pre></div>
+      <div class="cmd"><div class="cmd-bar"><span>PowerShell</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>git -C "$env:LOCALAPPDATA\keyref\vault" config --local --unset-all "&lt;name&gt;"</code></pre></div>
     </li>
   </ol>
     <h4 class="item-sub">It worked if</h4>
