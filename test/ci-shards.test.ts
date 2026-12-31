@@ -16,6 +16,8 @@ afterEach(async () => {
 // The matrix of the test job in .github/workflows/ci.yml: CI runs on Windows only (D112), every machine one shard of the same count.
 const workflow = readFileSync(join(import.meta.dir, "..", ".github", "workflows", "ci.yml"), "utf8");
 const matrix = [...workflow.matchAll(/- \{ os: ([\w-]+), shard: (\d+), shards: (\d+) \}/g)].map((m) => ({ os: m[1], shard: Number(m[2]), shards: Number(m[3]) }));
+// The sync kill files (D119, D177) take minutes each with Windows git: a job of their own runs one file on each machine.
+const killFiles = [...workflow.matchAll(/- \{ file: ([\w./-]+) \}/g)].map((m) => m[1] as string);
 const CI_COUNTS = [...new Set(matrix.map((m) => m.shards))];
 
 test("CI runs on Windows only, one machine for each shard of one count, and a draft pull request or a run on main is handled", () => {
@@ -25,7 +27,7 @@ test("CI runs on Windows only, one machine for each shard of one count, and a dr
   expect(CI_COUNTS).toHaveLength(1);
   expect(matrix.map((m) => m.shard).sort()).toEqual(Array.from({ length: CI_COUNTS[0] as number }, (_, i) => i + 1)); // every shard once
   expect(workflow).toContain("types: [opened, synchronize, reopened, ready_for_review]");
-  expect(workflow.match(/if: github\.event_name != 'pull_request' \|\| !github\.event\.pull_request\.draft/g)).toHaveLength(3); // check, test, install-check
+  expect(workflow.match(/if: github\.event_name != 'pull_request' \|\| !github\.event\.pull_request\.draft/g)).toHaveLength(4); // check, test, sync-kill, install-check
   expect(workflow).toContain("cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}");
 });
 
@@ -39,6 +41,19 @@ test("`bun run check:mac` runs the typecheck, the whole suite and the compiled e
   expect(commands).toContain("./dist/keyref-risk");
   expect(commands.join("\n")).not.toContain("install");
   expect(testGroupCommand("bun", ["test/a.test.ts"])).toEqual(["bun", "test", "--timeout", String(TEST_TIMEOUT_MS), "test/a.test.ts"]);
+});
+
+// What CI runs is asked from the same command the test job runs, so a file that is in no job, or in two, fails here.
+test("the shards and the sync-kill job of ci.yml together run every test file once", () => {
+  const root = join(import.meta.dir, "..");
+  const inShards = matrix.flatMap((m) => {
+    const res = Bun.spawnSync([process.execPath, "scripts/ci-shards.ts", "list", String(m.shard), String(m.shards)], { cwd: root });
+    expect(res.exitCode).toBe(0);
+    return res.stdout.toString().trim().split("\n");
+  });
+  expect([...inShards, ...killFiles].sort()).toEqual(listTestFiles(root));
+  expect(inShards.filter((f) => f.includes("sync-kill-points"))).toEqual([]); // they do not fit in a shard's 15 minutes
+  expect(workflow).toContain(`run: bun test --timeout ${TEST_TIMEOUT_MS} ./\${{ matrix.file }}`);
 });
 
 test("the real test list is split with no file missing and none twice, for every shard count", () => {
