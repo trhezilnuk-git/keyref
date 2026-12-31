@@ -25,6 +25,11 @@ function homeWithVault(): string {
   return h.home;
 }
 const nameFile = (home: string): string => join(home, "vault", "devices", `${DEVICE_ID}.json`);
+// A computer name that comes when the test says so: how long an unlock takes on a slow computer changes nothing.
+function heldName(): { computerName: () => Promise<string>; give: () => void } {
+  const { promise, resolve } = Promise.withResolvers<string>();
+  return { computerName: () => promise, give: () => resolve("Studio-Mac") };
+}
 const nameIn = (home: string): string | null => openDeviceName(readFileSync(nameFile(home), "utf8"), fx.keys, deviceNamePath(DEVICE_ID), DEVICE_ID)?.name ?? null;
 describe("the own name when the key opens", () => {
   test("a computer without a name file gets one with the same value a setup would give, and the sync that follows sends it", async () => {
@@ -100,7 +105,7 @@ describe("the own name when the key opens", () => {
     const h = await openCore(home, { computerName: () => (asked += 1, new Promise<string>(() => {})) });
     const started = Date.now();
     await h.core.unlock(PASSWORD);
-    expect(Date.now() - started).toBeLessThan(700);
+    expect(Date.now() - started).toBeLessThan(NAME_READ_LIMIT_MS); // an unlock that waits for the name takes at least this long
     expect(h.core.state()).toBe("unlocked");
     await Bun.sleep(NAME_READ_LIMIT_MS + 400); // the limit passes
     expect(existsSync(nameFile(home))).toBe(false);
@@ -111,20 +116,22 @@ describe("the own name when the key opens", () => {
   });
   test("a slow name that ends inside the limit is still made, after the unlock", async () => {
     const home = homeWithVault();
-    const h = await openCore(home, { computerName: async () => (await Bun.sleep(300), "Studio-Mac") });
-    const started = Date.now();
-    await h.core.unlock(PASSWORD);
-    expect(Date.now() - started).toBeLessThan(250);
+    const slow = heldName();
+    const h = await openCore(home, { computerName: slow.computerName });
+    await h.core.unlock(PASSWORD); // an unlock that waited would end at the limit, with no name to write any more
     expect(existsSync(nameFile(home))).toBe(false);
+    slow.give();
     await until(() => existsSync(nameFile(home)), 3000);
     expect(nameIn(home)).toBe("Studio-Mac");
   });
   test("locked again before the name came: nothing is written and nothing fails", async () => {
     const home = homeWithVault();
-    const h = await openCore(home, { computerName: async () => (await Bun.sleep(300), "Studio-Mac") });
+    const slow = heldName();
+    const h = await openCore(home, { computerName: slow.computerName });
     await h.core.unlock(PASSWORD);
     h.core.lock();
-    await Bun.sleep(700);
+    slow.give();
+    await Bun.sleep(400);
     expect(existsSync(nameFile(home))).toBe(false);
     await h.core.unlock(PASSWORD); // the next unlock makes it
     await until(() => existsSync(nameFile(home)), 3000);
@@ -132,10 +139,12 @@ describe("the own name when the key opens", () => {
   });
   test("the name is written in the same line as the other writes: it waits for a write that is running", async () => {
     const home = homeWithVault();
-    const h = await openCore(home, { computerName: async () => (await Bun.sleep(100), "Studio-Mac") });
+    const slow = heldName();
+    const h = await openCore(home, { computerName: slow.computerName });
     await h.core.unlock(PASSWORD);
     let release = (): void => {};
     const running = h.core.enqueue(() => new Promise<void>((resolve) => (release = resolve))); // a write that has not finished
+    slow.give();
     await Bun.sleep(400);
     expect(existsSync(nameFile(home))).toBe(false);
     release();

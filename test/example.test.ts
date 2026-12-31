@@ -77,6 +77,7 @@ test("a reader can follow the example from a random key to a masked weather answ
     HELLO_PORT: "0",
   };
   delete env.KEYREF_TOKEN;
+  delete env.CLAUDE_PROJECT_DIR; // inside Claude Code it names another project, and the example would write there
   const cli = join(source.root, "src", "cli.ts");
   const service = Bun.spawn(["bun", join(EXAMPLE, "service.ts")], { env, stdout: "pipe", stderr: "pipe" });
   let keyref: Bun.Subprocess | undefined;
