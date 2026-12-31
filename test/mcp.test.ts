@@ -4,7 +4,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ListRootsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { spawn } from "node:child_process";
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
@@ -147,7 +147,7 @@ describe("store, search, use", () => {
     expectNoValue(value);
   });
 
-  test.skipIf(process.platform === "win32")("a .env.refs that is a link is never written through (verification: the check had no test)", async () => {
+  test("a .env.refs that is a link is never written through (verification: the check had no test)", async () => {
     await connect();
     const outside = join(sub, "outside.txt");
     writeFileSync(outside, "untouched\n");
@@ -159,7 +159,7 @@ describe("store, search, use", () => {
     expect(used.text).toContain(".env.refs");
     expect(readFileSync(outside, "utf8")).toBe("untouched\n");
     expect(lstatSync(join(work, ".env.refs")).isSymbolicLink()).toBe(true);
-    rmSync(join(work, ".env.refs"), { force: true }); // the tests after this one start without it
+    unlinkSync(join(work, ".env.refs")); // the tests after this one start without it
   });
 
   test("a name already bound to another reference in .env.refs is left alone and reported", async () => {

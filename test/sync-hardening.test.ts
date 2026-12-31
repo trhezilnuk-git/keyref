@@ -2,7 +2,7 @@
 // records/ are never followed or committed, stray files in sync-kept/ are left alone, system tools come from their
 // fixed paths, and a vault without records still commits vault.json and .gitattributes.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createRunGit, treeKillArgv } from "../src/git-tools";
 import { runTool, systemToolPath } from "../src/platform";
@@ -11,7 +11,7 @@ import { clearStaleLocks, gitRunsIn } from "../src/sync-recover";
 import { fakeValue, makeWorld, REF_A, REF_B, type Device, type World } from "./helpers/sync-world";
 
 setDefaultTimeout(60_000); // real git processes (D67)
-const posixOnly = process.platform === "win32" ? test.skip : test; // links need extra rights on Windows
+const posixOnly = process.platform === "win32" ? test.skip : test;
 let world: World;
 beforeEach(async () => {
   world = await makeWorld();
@@ -30,7 +30,7 @@ function staleFile(path: string, text = ""): void {
 }
 
 describe("lock cleanup does not follow links (M1)", () => {
-  posixOnly("a link under .git/refs to another folder: the stale lock out there stays", async () => {
+  test("a link under .git/refs to another folder: the stale lock out there stays", async () => {
     const dir = join(world.root, "m1");
     const victim = join(world.root, "outside", "victim.lock");
     staleFile(victim, "keep me");
@@ -42,7 +42,7 @@ describe("lock cleanup does not follow links (M1)", () => {
     expect(readFileSync(victim, "utf8")).toBe("keep me");
   });
 
-  posixOnly(".git/refs itself a link: nothing outside .git is removed", async () => {
+  test(".git/refs itself a link: nothing outside .git is removed", async () => {
     const dir = join(world.root, "m1");
     const victim = join(world.root, "outside", "heads", "main.lock");
     staleFile(victim, "keep me");
@@ -52,7 +52,7 @@ describe("lock cleanup does not follow links (M1)", () => {
     expect(readFileSync(victim, "utf8")).toBe("keep me");
   });
 
-  posixOnly("a lock name that is a link is not a lock file: it is not removed", async () => {
+  test("a lock name that is a link is not a lock file: it is not removed", async () => {
     const dir = join(world.root, "m1");
     staleFile(join(world.root, "outside", "target"), "keep me");
     mkdirSync(join(dir, ".git"), { recursive: true });
@@ -99,7 +99,7 @@ describe("ps and PowerShell come from fixed paths, not PATH (M3)", () => {
 describe("a known name that is not a plain file (M4)", () => {
   const recordName = async (d: Device): Promise<string> => (await d.git("ls-files", "records")).trim();
 
-  posixOnly("a record that became a link: left out, the remote keeps the record, other records still go, corrupt shows", async () => {
+  test("a record that became a link: left out, the remote keeps the record, other records still go, corrupt shows", async () => {
     const a = await world.device("d0");
     const b = await world.device("d1");
     const [va, vb] = [fakeValue(), fakeValue()];
@@ -119,7 +119,7 @@ describe("a known name that is not a plain file (M4)", () => {
     const count = await commitCount();
     expect(await a.sync.syncNow()).toMatchObject({ problem: "corrupt" });
     expect(await commitCount()).toBe(count); // left out quietly: no commit per run
-    rmSync(join(a.dir, name));
+    unlinkSync(join(a.dir, name));
     writeFileSync(join(a.dir, name), saved);
     expect(await a.sync.syncNow()).toMatchObject({ status: "synced", problem: null });
   });

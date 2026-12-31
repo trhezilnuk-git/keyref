@@ -16,12 +16,13 @@ export class Refusal extends Error {
 /** Puts a document and an address in place for this file, and takes them away after it (other files read them too). */
 export function usePage(): { get hash(): string; set hash(v: string) } {
   const real = { document: (globalThis as any).document, location: (globalThis as any).location };
+  // Defined, not assigned: some files leave a read-only `location` behind, and which file runs before this one differs per machine.
+  const put = (page: typeof real): void => {
+    for (const [name, value] of Object.entries(page)) Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+  };
   const location = { hash: "" };
-  beforeAll(() => {
-    (globalThis as any).document = { get activeElement() { return focused.current; } };
-    (globalThis as any).location = location;
-  });
-  afterAll(() => void Object.assign(globalThis, real));
+  beforeAll(() => put({ document: { get activeElement() { return focused.current; } }, location }));
+  afterAll(() => put(real));
   return location;
 }
 

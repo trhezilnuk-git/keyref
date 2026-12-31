@@ -135,7 +135,7 @@ test("the run ends with code 0 only when every group passed, and the totals add 
 // D146 (in place of D114's stop): a taken web port neither stops the check nor skips a test. Each test that starts the program
 // on the screen port runs it from a copy of the source with another port, so a green check means every test ran.
 test("no test can skip or stop because the web port is taken, and the tests that start the screen use the port-source copy", () => {
-  const files = [...new Bun.Glob("test/**/*.test.ts").scanSync(REAL_ROOT)].filter((f) => f !== "test/check-mac-plan.test.ts"); // not this file's own words
+  const files = [...new Bun.Glob("test/**/*.test.ts").scanSync(REAL_ROOT)].map((f) => f.replaceAll("\\", "/")).filter((f) => f !== "test/check-mac-plan.test.ts"); // not this file's own words
   const skipping = files.filter((f) => /MAY_SKIP_ON_BUSY_PORT|busyPortFailure|skipIf\([^)]*busy/i.test(readFileSync(join(REAL_ROOT, f), "utf8")));
   expect(skipping).toEqual([]);
   for (const f of ["test/e2e.test.ts", "test/cli-exe.test.ts", "test/daemon-process.test.ts", "test/web.test.ts"]) {

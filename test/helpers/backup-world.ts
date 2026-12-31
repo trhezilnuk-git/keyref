@@ -124,7 +124,7 @@ export async function makeBackupWorld(fx: Fixture): Promise<BackupWorld> {
       keys: () => core.keys(),
       readState: async () => PENDING,
       writeState: async () => {},
-      now: clock.now,
+      now: Date.now, // the clock of the core, which dates the computer names: a name from "after tomorrow" is not taken
     });
     const own = sync;
     closers.push(async () => {

@@ -18,8 +18,7 @@ let data: string;
 let code: string;
 beforeEach(async () => {
   world = await makeWorld();
-  data = join(world.root, "me", "keyref-data.git");
-  code = join(world.root, "me", "keyref.git");
+  [data, code] = ["keyref-data", "keyref"].map((name) => `${world.target.base}me/${name}.git`) as [string, string]; // as the gate spells an address
   await world.git(world.root, "clone", "--quiet", "--bare", world.bare, data).catch(() => undefined); // empty yet: the device below fills it
   await world.git(world.root, "init", "--bare", "--quiet", "-b", "main", code);
   dev = await world.device("mac", { remote: null });
