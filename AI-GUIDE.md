@@ -168,6 +168,7 @@ Windows 10 (1809 or newer) and 11, 64-bit. A CI job runs the install, the first 
 
 - Install and update: `powershell -ExecutionPolicy Bypass -File install.ps1` in the folder that shows `install.ps1`, in an ordinary PowerShell window, not as administrator. `-ExecutionPolicy Bypass` counts for that run only. Never have the person run `Set-ExecutionPolicy`.
 - Check, which you may run yourself: the same line with `-Check` at the end. Options: `-Yes`, `-Lang ko|en`.
+- In an administrator window both stop, also with `-Yes`: have the person open an ordinary PowerShell window. Only the person decides to add `-AllowAdmin`, for an account that opens nothing but administrator windows.
 - The steps are `[1/5]` to `[5/5]`: Windows, git, Bun, the app, the check. When it stops it prints `Why:` and `To do:` as on a Mac.
 - git is required: without it the app opens, but the first setup cannot make the vault (`cannot create the vault`). The installer downloads MinGit to `%LOCALAPPDATA%\Programs\Git` when there is no git, and stops when the git on PATH is older than 2.28. `gh` is optional and is not installed: https://cli.github.com.
 - The check has no row for a signature or a command link, and one for git. Program version, git, PATH, Start at login: run the install line again. App and screen without a screen: `Get-NetTCPConnection -LocalPort 47653 -State Listen | Select-Object OwningProcess`. Login and Repository are optional, as on a Mac; the app itself checks the repository, and a refusal shows in the Sync row.

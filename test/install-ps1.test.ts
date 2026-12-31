@@ -100,6 +100,27 @@ describe("what it does to the computer", () => {
   });
 });
 
+// D178: in an administrator window git and Bun of PATH and the app itself would run with administrator rights.
+describe("an administrator window", () => {
+  const main = program.slice(program.indexOf("[Console]::OutputEncoding = New-Object"));
+  test("stops before anything else runs, for the install and for -Check, unless -AllowAdmin is typed", () => {
+    expect(program).toContain("[switch]$AllowAdmin");
+    expect(program).toMatch(/if \(-not \$AllowAdmin -and \(Test-Administrator\)\) \{ Stop-Step 1 'win' \(T 'win\.admin\.why'\) \(T 'win\.admin\.todo'\) \}/);
+    const order = ["$AllowAdmin", "Invoke-Check", "Step-Windows", "Confirm-Plan"].map((word) => main.indexOf(word));
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(program.match(/\$AllowAdmin/g)).toHaveLength(2); // the option and the one check: -Yes does not set it
+  });
+  test("the words say what to do and name the option in both languages", () => {
+    expect(table.get("win.admin.todo.ko")).toContain("보통 PowerShell 창");
+    expect(table.get("win.admin.todo.en")).toContain("ordinary PowerShell window");
+    for (const lang of ["ko", "en"]) expect(table.get(`win.admin.todo.${lang}`)).toContain("-AllowAdmin");
+  });
+  test("README and AI-GUIDE name the option", () => {
+    for (const file of ["README.md", "AI-GUIDE.md"]) expect(readFileSync(join(ROOT, file), "utf8")).toContain("-AllowAdmin");
+  });
+});
+
 describe("the CI check", () => {
   test("an ordinary window: no module path of PowerShell 7, no KEYREF_HOME, and one PATH whatever its letters", () => {
     const env = windowEnv({ Path: "C:\\runner", PSModulePath: "C:\\7", KEYREF_HOME: "C:\\k", TEMP: "C:\\t", NONE: undefined }, { PATH: systemPath("C:\\Windows") });

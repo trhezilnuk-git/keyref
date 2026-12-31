@@ -1,6 +1,7 @@
 // CI only: runs install.ps1 for real with the PowerShell 5.1 of Windows, in a temp LOCALAPPDATA and a temp HOME, the way a person does
 // who downloaded the ZIP: the code is a folder without git, with a space and Korean letters in its name, and every file has the mark of a
 // file from the internet.
+//   0. without -AllowAdmin it stops: the runner's account is an administrator
 //   1. `-Check` before anything is installed: it reports problems and changes nothing
 //   2. install without git and Bun on PATH: both come from their official releases, and `keyref status` answers in a new window
 //   3. first setup and one made-up key on the screen's own addresses, so git really saves a vault (keys and password are made here, never printed)
@@ -105,13 +106,20 @@ async function main(): Promise<void> {
     await powershell("mark the files", `Get-ChildItem -LiteralPath '${folder}' -Recurse -File | ForEach-Object { Set-Content -LiteralPath $_.FullName -Stream Zone.Identifier -Value '[ZoneTransfer]','ZoneId=3' }`, full);
     await powershell("add a PATH entry", `$k = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment'); $k.SetValue('Path', ([string]$k.GetValue('Path', '', 'DoNotExpandEnvironmentNames')).TrimEnd(';') + ';${PATH_ENTRY}', 'ExpandString')`, full);
     // for the guide: what a person sees who leaves -ExecutionPolicy Bypass out. The answer depends on the computer, so it is only printed.
-    const plain = await run("without Bypass", ["powershell", "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", "install.ps1", "-Check"], full, CHECK_TIMEOUT_MS);
+    const plain = await run("without Bypass", ["powershell", "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", "install.ps1", "-Check", "-AllowAdmin"], full, CHECK_TIMEOUT_MS);
     process.stdout.write(`--- with RemoteSigned instead of Bypass (exit ${plain.code})\n${plain.out.slice(0, 400)}\n`);
 
-    mustSay("check before the install", await installPs1("check before the install", bare, ["-Check", "-Lang", "en"], 1, CHECK_TIMEOUT_MS), ["The keyref app is not installed.", "git is missing"]);
+    // the account of the runner is an administrator, so without the option both must stop, and -Yes must not get past it
+    for (const mode of ["-Yes", "-Check"]) {
+      const stopped = await installPs1(`${mode} in an administrator window`, bare, [mode, "-Lang", "en"], 1, CHECK_TIMEOUT_MS);
+      mustSay(`${mode} in an administrator window`, stopped, ["This is an administrator window.", "add -AllowAdmin"]);
+      if (existsSync(dataDir) || existsSync(join(local, "keyref-install"))) throw new Error(`${mode} in an administrator window made a folder`);
+    }
+
+    mustSay("check before the install", await installPs1("check before the install", bare, ["-Check", "-AllowAdmin", "-Lang", "en"], 1, CHECK_TIMEOUT_MS), ["The keyref app is not installed.", "git is missing"]);
     if (existsSync(dataDir) || existsSync(join(local, "keyref-install"))) throw new Error("the check made a folder");
 
-    const first = await installPs1("install without git and Bun", bare, ["-Yes", "-Lang", "ko"], 0, INSTALL_TIMEOUT_MS);
+    const first = await installPs1("install without git and Bun", bare, ["-Yes", "-AllowAdmin", "-Lang", "ko"], 0, INSTALL_TIMEOUT_MS);
     mustSay("install without git and Bun", first, ["받는 중: git", "받는 중: Bun", "첫 설정 화면을 엽니다", "[5/5] 점검과 첫 설정 … 됨"]);
     await expectStatus("new window after the install", home, bare);
     const sync = await firstSetup(dataDir);
@@ -121,13 +129,13 @@ async function main(): Promise<void> {
       if (![...before.keys()].some((name) => part.test(name))) throw new Error(`nothing to compare: ${part.source}`);
     }
 
-    const again = await installPs1("update with git and Bun on PATH", full, ["-Yes", "-Lang", "en"], 0, INSTALL_TIMEOUT_MS);
+    const again = await installPs1("update with git and Bun on PATH", full, ["-Yes", "-AllowAdmin", "-Lang", "en"], 0, INSTALL_TIMEOUT_MS);
     mustSay("update", again, ["[2/5] git … already done", "[3/5] Bun … already done", "stopped the running daemon", "This computer is already set up."]);
     const changed = diffSnapshots(before, await snapshotData(dataDir));
     if (changed.length > 0) throw new Error(`the update changed data files: ${changed.join(", ")}`);
     process.stdout.write(`data files unchanged (${before.size} files compared)\n`);
     await expectStatus("new window after the update", home, full);
-    mustSay("check after the update", await installPs1("check after the update", full, ["-Check", "-Lang", "en"], 0, CHECK_TIMEOUT_MS), ["Check result: 0 problem(s)", "Set up. It is locked now.", "Kept on this computer only."]);
+    mustSay("check after the update", await installPs1("check after the update", full, ["-Check", "-AllowAdmin", "-Lang", "en"], 0, CHECK_TIMEOUT_MS), ["Check result: 0 problem(s)", "Set up. It is locked now.", "Kept on this computer only."]);
 
     const userPath = await powershell("read the user PATH", "[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment').GetValue('Path', '', 'DoNotExpandEnvironmentNames')", full);
     const entries = userPath.split(";");

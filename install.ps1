@@ -8,6 +8,7 @@
 param(
   [switch]$Check, # only look, change nothing
   [switch]$Yes, # answer yes to the first question
+  [switch]$AllowAdmin, # go on in an administrator window; -Yes alone does not
   [ValidateSet('', 'ko', 'en')][string]$Lang = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -70,8 +71,10 @@ lbl.guide.ko=안내서 %s절 (INSTALL.html)
 lbl.guide.en=Guide section %s (INSTALL.html)
 win.rerun.ko=고친 뒤 같은 명령을 다시 실행하세요: powershell -ExecutionPolicy Bypass -File install.ps1
 win.rerun.en=After fixing it, run the same command again: powershell -ExecutionPolicy Bypass -File install.ps1
-win.admin.ko=주의: 관리자 창입니다. 관리자 권한은 필요 없습니다. n으로 멈추고 보통 PowerShell 창에서 다시 실행하세요.
-win.admin.en=Warning: this is an administrator window. No administrator rights are needed. Stop with n and run it again in an ordinary PowerShell window.
+win.admin.why.ko=관리자 창입니다. 여기서 실행하면 git, Bun, keyref가 관리자 권한으로 돕니다. keyref에는 관리자 권한이 필요 없습니다.
+win.admin.why.en=This is an administrator window. git, Bun and keyref would run with administrator rights here, and keyref does not need them.
+win.admin.todo.ko=이 창을 닫고 보통 PowerShell 창을 여세요. 관리자 창만 열리는 계정이면 명령 끝에 -AllowAdmin을 붙이세요.
+win.admin.todo.en=Close this window and open an ordinary PowerShell window. If your account only opens administrator windows, add -AllowAdmin at the end of the command.
 win.sac.ko=주의: 스마트 앱 컨트롤이 켜져 있습니다. 이 컴퓨터에서 만드는 keyref.exe에는 서명이 없어 Windows가 실행을 막을 수 있습니다(README.md의 Windows 절).
 win.sac.en=Warning: Smart App Control is on. The keyref.exe made on this computer has no signature, so Windows may block it (Windows section of README.md).
 plan.head.ko=이 컴퓨터에서 바꾸는 일:
@@ -296,6 +299,11 @@ function Test-UserPath {
 }
 
 # ---- step 1: Windows ----
+function Test-Administrator {
+  if ($env:OS -ne 'Windows_NT') { return $false } # Step-Windows says what is wrong
+  $me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+  $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
 function Step-Windows {
   $version = [Environment]::OSVersion.Version
   $arm = 'ARM64' -in @($env:PROCESSOR_ARCHITECTURE, $env:PROCESSOR_ARCHITEW6432)
@@ -308,8 +316,6 @@ function Step-Windows {
   $free = [int64][Math]::Floor((New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($env:LOCALAPPDATA))).AvailableFreeSpace / 1MB)
   if ($free -lt $MinDiskMb) { Stop-Step 1 'win' (T 'win.disk.why' $free) (T 'win.disk.todo') }
   Write-Step 1 'win' 'done' "$version"
-  $me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
-  if ($me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Write-Host (T 'win.admin') }
   $policy = Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' -ErrorAction SilentlyContinue
   if ($policy.VerifiedAndReputablePolicyState -eq 1) { Write-Host (T 'win.sac') }
 }
@@ -541,6 +547,7 @@ $Warnings = 0
 $oldEncoding = [Console]::OutputEncoding
 try {
   [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false # Bun and keyref write UTF-8
+  if (-not $AllowAdmin -and (Test-Administrator)) { Stop-Step 1 'win' (T 'win.admin.why') (T 'win.admin.todo') } # before any program of PATH runs
   if ($Check) {
     Write-Host (T 'title.check')
     Invoke-Check | Out-Null
