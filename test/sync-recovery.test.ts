@@ -1,9 +1,11 @@
 // Plan task 10, second rework (D76): idle devices make no commits, hidden records still travel, and a run that died
 // (SIGKILL, stale lock, open merge, half-written file) is repaired by the next run without losing a value.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { gitRunsIn } from "../src/sync-recover";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { gitRunsIn, removeStaleTemps } from "../src/sync-recover";
+import { removeDir } from "./helpers/remove-dir";
 import { fakeValue, makeWorld, REF_A, REF_B, type Device, type World } from "./helpers/sync-world";
 
 setDefaultTimeout(60_000); // real git processes: a slow machine (Windows CI) needs more than 5 s (D67)
@@ -274,6 +276,41 @@ describe("temporary files of an interrupted write (D76 4)", () => {
     expect(await a.sync.syncNow()).toMatchObject({ status: "synced", problem: null });
     expect(existsSync(stale)).toBe(false);
     expect((await remoteFiles()).filter((p) => p.endsWith(".tmp"))).toEqual([]);
+  });
+
+  test("one left by a process that is gone is removed from every folder the app writes in, and nothing else is", async () => {
+    const [a] = (await devices(1)) as [Device];
+    const gone = Bun.spawn(["git", "--version"], { stdout: "ignore" });
+    await gone.exited;
+    await a.put(REF_A, fakeValue());
+    mkdirSync(join(a.dir, "devices"), { recursive: true });
+    const folders = [dirname(a.dir), a.dir, join(a.dir, "records"), join(a.dir, "devices"), join(a.dir, ".git", "info")];
+    const kept = [tmpName(process.pid), tmpName(process.ppid), `.keyref-${gone.pid}-0123.tmp.txt`, `keyref-${gone.pid}-0123.tmp`];
+    for (const folder of folders) for (const name of [tmpName(gone.pid), ...kept]) writeFileSync(join(folder, name), "{partial");
+    await a.sync.syncNow();
+    for (const folder of folders) {
+      expect({ folder, stale: existsSync(join(folder, tmpName(gone.pid))) }).toEqual({ folder, stale: false });
+      expect({ folder, kept: kept.filter((name) => existsSync(join(folder, name))) }).toEqual({ folder, kept });
+    }
+  });
+
+  test("a folder that is a link is not followed, and a link with such a name stays", async () => {
+    const [a] = (await devices(1)) as [Device];
+    const gone = Bun.spawn(["git", "--version"], { stdout: "ignore" });
+    await gone.exited;
+    const outside = mkdtempSync(join(tmpdir(), "kr-temps-"));
+    try {
+      writeFileSync(join(outside, tmpName(gone.pid)), "someone else's");
+      await removeDir(join(a.dir, "devices"));
+      symlinkSync(outside, join(a.dir, "devices"), "junction");
+      const link = join(dirname(a.dir), tmpName(gone.pid));
+      symlinkSync(outside, link, "junction");
+      await removeStaleTemps(a.dir);
+      expect(readFileSync(join(outside, tmpName(gone.pid)), "utf8")).toBe("someone else's");
+      expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    } finally {
+      await removeDir(outside);
+    }
   });
 
   test("one on the remote branch is ignored without a warning", async () => {
