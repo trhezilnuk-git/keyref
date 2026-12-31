@@ -118,7 +118,7 @@ export async function withPrivateTempDir<T>(work: (dir: string) => Promise<T>): 
 
 // Rejects anything already at the path, a dangling link included: Windows Bun follows one even with "wx".
 // The gap before the write is accepted because the folder is private to the current user.
-async function assertAbsent(path: string): Promise<void> {
+export async function assertAbsent(path: string): Promise<void> {
   try {
     await fsp.lstat(path);
   } catch (err) {

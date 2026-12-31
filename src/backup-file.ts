@@ -8,6 +8,7 @@ import { z } from "zod";
 import { deriveBackupKey, openCheck, sealCheck, type Keys } from "./crypto";
 import { KeyrefError } from "./errors";
 import type { GitRunner } from "./git-tools";
+import { assertAbsent } from "./platform";
 import { retryBusy } from "./retry";
 import { VAULT_BRANCH } from "./sync-tree";
 
@@ -57,10 +58,11 @@ const sign = (lines: string, keys: Keys): Buffer => {
 // A file that was not there before: a link or a file in its place is never followed and never written over.
 export async function openNew(path: string): Promise<fsp.FileHandle> {
   const flags = process.platform === "win32" ? "wx" : constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW;
+  await assertAbsent(path); // Windows has no O_NOFOLLOW: "wx" on a link that leads nowhere makes the file it leads to
   const handle = await fsp.open(path, flags, 0o600);
   if ((await fsp.lstat(path)).isFile()) return handle;
   await handle.close();
-  throw new Error("not a plain file"); // Windows has no O_NOFOLLOW
+  throw new Error("not a plain file"); // a link put there since
 }
 
 async function eachChunk(from: fsp.FileHandle, start: number, take: (chunk: Buffer) => Promise<void> | void): Promise<void> {

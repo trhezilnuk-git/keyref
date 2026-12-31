@@ -59,10 +59,11 @@ async function writeMarker(dir: string): Promise<string> {
 // ---- choosing the folder ----
 
 // By identity, not by text: a disk that ignores case, or a link on the way, spells the same folder in many ways.
+// bigint: a file number of Windows has 64 bits, and as a plain number two folders made one after the other can look the same.
 async function isInside(dir: string, folder: string): Promise<boolean> {
-  const wanted = await fsp.stat(folder);
+  const wanted = await fsp.stat(folder, { bigint: true });
   for (let at = dir; ; at = dirname(at)) {
-    const here = await fsp.stat(at);
+    const here = await fsp.stat(at, { bigint: true });
     if (here.dev === wanted.dev && here.ino === wanted.ino) return true;
     if (dirname(at) === at) return false;
   }
