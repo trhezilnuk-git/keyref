@@ -1,8 +1,9 @@
 // install.ps1 read as a file: what can be checked without Windows. scripts/ci-install-ps1.ts runs it for real on the Windows CI.
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
-import { quietSnapshot, systemPath, windowEnv } from "../scripts/ci-install-ps1";
+import { gitsIn, quietSnapshot, systemPath, windowEnv, withoutFolders } from "../scripts/ci-install-ps1";
 import { defaultToolDirs } from "../src/git-tools";
 import { windowsAutostartCommand } from "../src/platform";
 import { HERE_ONLY } from "../src/state-files";
@@ -146,5 +147,34 @@ describe("the CI check", () => {
   test("a folder that never gets quiet is an error, not a comparison", async () => {
     let n = 0;
     await expect(quietSnapshot(async () => {}, async () => new Map([["state.json", String(n++)]]))).rejects.toThrow("state.json");
+  });
+
+  // Windows gives a new process the real ProgramFiles whatever the caller says, so the git of the runner is moved aside instead.
+  test("the git of the runner is out of sight during the work and back after it, also when the work fails; only on a runner", async () => {
+    const root = mkdtempSync(join(tmpdir(), "keyref-ci-git-"));
+    const RUNNER = { GITHUB_ACTIONS: "true", RUNNER_TEMP: root };
+    const [git, missing] = [join(root, "Program Files", "Git"), join(root, "Program Files (x86)", "Git")];
+    const [exe, dirs] = [join(git, "cmd", "git.exe"), [join(git, "cmd"), join(missing, "cmd"), join(git, "cmd")]];
+    try {
+      mkdirSync(join(git, "cmd"), { recursive: true });
+      writeFileSync(exe, "git");
+      expect(gitsIn(dirs)).toEqual([exe]);
+      expect(await withoutFolders([git, missing], async () => gitsIn(dirs), RUNNER)).toEqual([]);
+      expect(readFileSync(exe, "utf8")).toBe("git");
+      await expect(withoutFolders([git, missing], () => Promise.reject(new Error(`hidden: ${!existsSync(git)}`)), RUNNER)).rejects.toThrow("hidden: true");
+      expect(readFileSync(exe, "utf8")).toBe("git");
+      await expect(withoutFolders([git], async () => gitsIn(dirs), {})).rejects.toThrow("only in CI");
+      expect(existsSync(missing)).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // A bash of the hidden folder would hold it open.
+  test("the step that moves the git of the runner aside does not run in the bash of that git", () => {
+    const workflow = readFileSync(join(ROOT, ".github", "workflows", "ci.yml"), "utf8");
+    expect(workflow).toContain("- { os: windows-latest, script: ci-install-ps1.ts, shell: cmd }");
+    expect(workflow.slice(workflow.indexOf("  install-check:"))).toContain("defaults:\n      run:\n        shell: ${{ matrix.shell }}");
+    expect(workflow.slice(workflow.indexOf("  install-check:"))).not.toMatch(/^ +shell: bash$/m);
   });
 });

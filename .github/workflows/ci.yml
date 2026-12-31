@@ -136,10 +136,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest]
-        script: [ci-install-check.ts, ci-install-ps1.ts]
+        include:
+          - { os: windows-latest, script: ci-install-check.ts, shell: bash }
+          # moves the Git folder of the runner aside for a while, and the bash of that Git would hold it open. Not pwsh: its module path
+          # breaks the Windows PowerShell that this script starts.
+          - { os: windows-latest, script: ci-install-ps1.ts, shell: cmd }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    defaults:
+      run:
+        shell: ${{ matrix.shell }} # the docs of GitHub list matrix for this place, not for the shell of a step
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -156,5 +162,4 @@ jobs:
 
       - name: Install, install again with the daemon running, check the command
         timeout-minutes: 12
-        shell: bash
         run: bun scripts/${{ matrix.script }}

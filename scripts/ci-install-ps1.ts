@@ -3,7 +3,7 @@
 // file from the internet.
 //   0. without -AllowAdmin it stops: the runner's account is an administrator
 //   1. `-Check` before anything is installed: it reports problems and changes nothing
-//   2. install on a computer without git and Bun (none on PATH, empty Program Files): both come from their official releases, that MinGit is
+//   2. install on a computer without git and Bun (none on PATH, the Git folder of the runner moved aside): both come from their official releases, that MinGit is
 //      the one git keyref finds, and `keyref status` answers in a new window
 //   3. with that git alone: first setup, one made-up key, a sync, `keyref init` in a git repository and a file backup, on the screen's own
 //      addresses (keys and password are made here, never printed)
@@ -17,7 +17,8 @@ import { setAutostart } from "../src/platform";
 import { WEB_PORT } from "../src/protocol";
 import { ACCESS_KEY_FILE, ACCESS_KEY_HEADER } from "../src/web-access";
 import { daemonEnv } from "../src/client";
-import { findTool } from "../src/git-tools";
+import { defaultToolDirs, findTool } from "../src/git-tools";
+import { retryBusy } from "../src/retry";
 import { assertCi, diffSnapshots, expectStatus, run, snapshotData, stopDaemon, waitUntilStopped, type Snapshot } from "./ci-install-check";
 
 const INSTALL_TIMEOUT_MS = 240_000; // two downloads of about 50 MB, the packages and the build
@@ -25,6 +26,7 @@ const CHECK_TIMEOUT_MS = 60_000;
 const TOOL_TIMEOUT_MS = 60_000;
 const QUIET_TRIES = 10;
 const APPROVAL_POLL_MS = 200;
+const HELD_CODES: ReadonlySet<string> = new Set(["EBUSY", "EPERM", "EACCES"]); // a program still has a file of the folder open
 const NOT_IN_THE_ZIP = new Set([".git", "node_modules", "dist"]);
 const PATH_ENTRY = "%USERPROFILE%\\keyref-ci-entry"; // a name in the user PATH must stay a name
 
@@ -35,6 +37,24 @@ export function windowEnv(base: Readonly<Record<string, string | undefined>>, ov
   const replaced = new Set([...Object.keys(over).map((name) => name.toLowerCase()), "psmodulepath", "keyref_home"]);
   const kept = Object.entries(base).filter((pair): pair is [string, string] => pair[1] !== undefined && !replaced.has(pair[0].toLowerCase()));
   return { ...Object.fromEntries(kept), ...over };
+}
+
+// Every git that Windows could start from these folders.
+export const gitsIn = (dirs: readonly string[]): string[] =>
+  [...new Set(dirs.filter((dir) => dir !== ""))].flatMap((dir) => ["git.exe", "git.cmd", "git.bat"].map((name) => join(dir, name))).filter((path) => existsSync(path));
+
+// The work runs as on a computer without these folders. An empty ProgramFiles in the environment did not do it: install.ps1
+// still found the git of the runner. Only on a runner, which is thrown away; the folders come back in every case, because the last steps of the job need git.
+export async function withoutFolders<T>(folders: readonly string[], work: () => Promise<T>, env: Readonly<Record<string, string | undefined>> = process.env): Promise<T> {
+  assertCi(env);
+  const aside = (folder: string): string => `${folder}.ci-aside`;
+  const present = folders.filter((folder) => existsSync(folder));
+  try {
+    for (const folder of present) await retryBusy(() => fsp.rename(folder, aside(folder)), { codes: HELD_CODES });
+    return await work();
+  } finally {
+    for (const folder of present.filter((f) => existsSync(aside(f)))) await retryBusy(() => fsp.rename(aside(folder), folder), { codes: HELD_CODES });
+  }
 }
 
 export const systemPath = (root: string): string => [`${root}\\System32`, root, `${root}\\System32\\WindowsPowerShell\\v1.0`].join(";");
@@ -135,14 +155,13 @@ async function main(): Promise<void> {
   const home = join(root, "home");
   const folder = join(root, "keyref main 한글");
   const dataDir = join(local, "keyref");
-  const noPrograms = join(root, "no programs"); // the runner has a git in Program Files, where keyref looks after PATH
   const minGit = join(local, "Programs", "Git", "cmd", "git.exe");
-  for (const dir of [local, home, noPrograms]) await fsp.mkdir(dir);
+  for (const dir of [local, home]) await fsp.mkdir(dir);
   const repo = resolve(import.meta.dir, "..");
   await fsp.cp(repo, folder, { recursive: true, filter: (from) => !NOT_IN_THE_ZIP.has(basename(from)) });
   const own = { HOME: home, USERPROFILE: home, LOCALAPPDATA: local, APPDATA: join(root, "roaming"), KEYREF_NO_BROWSER: "1" };
-  const full = windowEnv(process.env, own);
-  const bare = windowEnv(process.env, { ...own, PATH: systemPath(process.env.SystemRoot ?? "C:\\Windows"), ProgramFiles: noPrograms, "ProgramFiles(x86)": noPrograms });
+  const full = windowEnv(process.env, { ...own, PATH: process.env.PATH ?? "" });
+  const bare = windowEnv(process.env, { ...own, PATH: systemPath(process.env.SystemRoot ?? "C:\\Windows") });
   const gitOfDaemon = (): string | null => findTool("git", { env: daemonEnv(bare) });
   // the platform code this script uses (the end) reads these from process.env
   Object.assign(process.env, own);
@@ -154,23 +173,32 @@ async function main(): Promise<void> {
     const plain = await run("without Bypass", ["powershell", "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", "install.ps1", "-Check", "-AllowAdmin"], full, CHECK_TIMEOUT_MS);
     process.stdout.write(`--- with RemoteSigned instead of Bypass (exit ${plain.code})\n${plain.out.slice(0, 400)}\n`);
 
-    // the account of the runner is an administrator, so without the option both must stop, and -Yes must not get past it
-    for (const mode of ["-Yes", "-Check"]) {
-      const stopped = await installPs1(`${mode} in an administrator window`, bare, [mode, "-Lang", "en"], 1, CHECK_TIMEOUT_MS);
-      mustSay(`${mode} in an administrator window`, stopped, ["This is an administrator window.", "add -AllowAdmin"]);
-      if (existsSync(dataDir) || existsSync(join(local, "keyref-install"))) throw new Error(`${mode} in an administrator window made a folder`);
-    }
+    const programs = [process.env.ProgramFiles, process.env["ProgramFiles(x86)"]].filter((dir): dir is string => Boolean(dir));
+    const registryPath = await powershell("read the PATH of a new window", "[Environment]::GetEnvironmentVariable('Path','User') + ';' + [Environment]::GetEnvironmentVariable('Path','Machine')", full);
+    const everyGit = (): string[] => gitsIn([...(bare.PATH ?? "").split(";"), ...(full.PATH ?? "").split(";"), ...registryPath.split(";"), ...defaultToolDirs("win32", process.env)]);
+    process.stdout.write(`git on the runner: ${everyGit().join(" | ") || "none"}\n`);
+    const sync = await withoutFolders(programs.map((dir) => join(dir, "Git")), async () => {
+      if (everyGit().length > 0) throw new Error(`the runner has one more git: ${everyGit().join(" | ")}`);
 
-    mustSay("check before the install", await installPs1("check before the install", bare, ["-Check", "-AllowAdmin", "-Lang", "en"], 1, CHECK_TIMEOUT_MS), ["The keyref app is not installed.", "git is missing"]);
-    if (existsSync(dataDir) || existsSync(join(local, "keyref-install"))) throw new Error("the check made a folder");
+      // the account of the runner is an administrator, so without the option both must stop, and -Yes must not get past it
+      for (const mode of ["-Yes", "-Check"]) {
+        const stopped = await installPs1(`${mode} in an administrator window`, bare, [mode, "-Lang", "en"], 1, CHECK_TIMEOUT_MS);
+        mustSay(`${mode} in an administrator window`, stopped, ["This is an administrator window.", "add -AllowAdmin"]);
+        if (existsSync(dataDir) || existsSync(join(local, "keyref-install"))) throw new Error(`${mode} in an administrator window made a folder`);
+      }
 
-    if (gitOfDaemon() !== null) throw new Error(`keyref already finds a git before the install: ${gitOfDaemon()}`);
-    const first = await installPs1("install without git and Bun", bare, ["-Yes", "-AllowAdmin", "-Lang", "ko"], 0, INSTALL_TIMEOUT_MS);
-    mustSay("install without git and Bun", first, ["받는 중: git", "받는 중: Bun", "첫 설정 화면을 엽니다", "[5/5] 점검과 첫 설정 … 됨", minGit]);
-    if (gitOfDaemon()?.toLowerCase() !== minGit.toLowerCase()) throw new Error(`keyref does not use the git that install.ps1 installed: ${gitOfDaemon()}`);
-    process.stdout.write("git: the one install.ps1 installed is the only one keyref finds\n");
-    await expectStatus("new window after the install", home, bare);
-    const sync = await useApp({ command: [join(dataDir, "app", "keyref.exe")], dataDir, env: bare }, root, minGit);
+      mustSay("check before the install", await installPs1("check before the install", bare, ["-Check", "-AllowAdmin", "-Lang", "en"], 1, CHECK_TIMEOUT_MS), ["The keyref app is not installed.", "git is missing"]);
+      if (existsSync(dataDir) || existsSync(join(local, "keyref-install"))) throw new Error("the check made a folder");
+
+      if (gitOfDaemon() !== null) throw new Error(`keyref already finds a git before the install: ${gitOfDaemon()}`);
+      const first = await installPs1("install without git and Bun", bare, ["-Yes", "-AllowAdmin", "-Lang", "ko"], 0, INSTALL_TIMEOUT_MS);
+      mustSay("install without git and Bun", first, ["받는 중: git", "받는 중: Bun", "첫 설정 화면을 엽니다", "[5/5] 점검과 첫 설정 … 됨", minGit]);
+      if (gitOfDaemon()?.toLowerCase() !== minGit.toLowerCase()) throw new Error(`keyref does not use the git that install.ps1 installed: ${gitOfDaemon()}`);
+      process.stdout.write("git: the one install.ps1 installed is the only one keyref finds\n");
+      await expectStatus("new window after the install", home, bare);
+      return useApp({ command: [join(dataDir, "app", "keyref.exe")], dataDir, env: bare }, root, minGit);
+    });
+    process.stdout.write(`git on the runner again: ${everyGit().join(" | ")}\n`);
     await fsp.writeFile(join(dataDir, "canary.txt"), "ci canary, not a secret\n");
     const before = await quietSnapshot(sync, () => snapshotData(dataDir));
     for (const part of [/^vault\/records\/[0-9a-f]{64}\.json$/, /^vault\/\.git\/refs\/heads\/vault$/, /^canary\.txt$/]) {
