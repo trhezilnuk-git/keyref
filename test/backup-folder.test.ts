@@ -1,6 +1,6 @@
 // Where backups may go and how they are found again (design 5.8, 5.12): the refusals that come before the file system is touched,
 // cloud folders, the marker that tells one disk from another, and the list of external disks.
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as fsp from "node:fs/promises";
 import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -155,4 +155,19 @@ test("the files of one vault, newest first, with whose they are; every vault whe
     { path: join(dir, mine), name: mine, at: "2026-12-30T06:15:09.000Z", bytes: 5, disk: "USB", thisComputer: true },
   ]);
   expect((await findBackups(places, null)).map((f) => f.name)).toEqual([theirs, mine, other]);
+});
+
+// A disk somebody else gave may hold a link to a server: on Windows, looking through it alone sends the sign-in data there.
+test("a backup folder that is a link is never opened: nothing behind it is listed", async () => {
+  const behind = await made("elsewhere");
+  await fsp.writeFile(join(behind, "keyref-backup-aaaaaaaa-11111111-20261230-061509Z.krbak"), "12345");
+  const dir = join(await made("USB"), "keyref-backup");
+  await fsp.symlink(behind, dir, "junction");
+  const opened = spyOn(fsp, "readdir");
+  try {
+    expect(await findBackups([{ dir, disk: "USB" }], null)).toEqual([]);
+    expect(opened).not.toHaveBeenCalled();
+  } finally {
+    opened.mockRestore();
+  }
 });

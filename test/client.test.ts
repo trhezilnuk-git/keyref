@@ -14,6 +14,10 @@ describe("daemonEnv (S15)", () => {
       APPDATA: "C:\\a",
       ProgramFiles: "C:\\p",
       "ProgramFiles(x86)": "C:\\p86",
+      SystemDrive: "C:",
+      OneDrive: "D:\\o",
+      OneDriveConsumer: "D:\\o",
+      OneDriveCommercial: "D:\\w",
       PATH: "/bin",
       SystemRoot: "C:\\Windows",
       TEMP: "/t",
@@ -27,7 +31,7 @@ describe("daemonEnv (S15)", () => {
       GIT_CONFIG_GLOBAL: "/evil",
       OPENAI_API_KEY: "x",
     });
-    expect(Object.keys(env).sort()).toEqual(["APPDATA", "HOME", "KEYREF_HOME", "KEYREF_NO_BROWSER", "LOCALAPPDATA", "PATH", "ProgramFiles", "ProgramFiles(x86)", "SystemRoot", "TEMP", "TMPDIR", "USERPROFILE"]);
+    expect(Object.keys(env).sort()).toEqual(["APPDATA", "HOME", "KEYREF_HOME", "KEYREF_NO_BROWSER", "LOCALAPPDATA", "OneDrive", "OneDriveCommercial", "OneDriveConsumer", "PATH", "ProgramFiles", "ProgramFiles(x86)", "SystemDrive", "SystemRoot", "TEMP", "TMPDIR", "USERPROFILE"]);
   });
   test("skips allow-listed variables that are not set", () => {
     expect(daemonEnv({ PATH: "/bin" })).toEqual({ PATH: "/bin" });

@@ -25,7 +25,8 @@ const HELLO_REPLY_MAX_BYTES = 4096;
 const MESSAGE_MAX_CHARS = 500;
 // Only these reach an auto-started daemon: it must not inherit GIT_*, NODE_OPTIONS, KEYREF_TOKEN... (S15).
 // APPDATA: on Windows `gh` keeps its login there (B8). ProgramFiles: git and gh are looked for there when PATH has none.
-const DAEMON_ENV_KEYS = ["HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "ProgramFiles", "ProgramFiles(x86)", "PATH", "SystemRoot", "TEMP", "TMPDIR", "KEYREF_HOME", "KEYREF_NO_BROWSER"] as const;
+// OneDrive*: a backup folder in a cloud folder gets a warning. SystemDrive: the system disk is no external disk.
+const DAEMON_ENV_KEYS = ["HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "ProgramFiles", "ProgramFiles(x86)", "OneDrive", "OneDriveConsumer", "OneDriveCommercial", "PATH", "SystemDrive", "SystemRoot", "TEMP", "TMPDIR", "KEYREF_HOME", "KEYREF_NO_BROWSER"] as const;
 
 export type CallOptions = {
   timeoutMs?: number;

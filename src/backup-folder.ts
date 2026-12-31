@@ -163,6 +163,8 @@ export type FoundBackup = { path: string; name: string; at: string; bytes: numbe
 export async function findBackups(places: readonly { dir: string; disk: string | null }[], owner: Owner | null): Promise<FoundBackup[]> {
   const found = new Map<string, FoundBackup>();
   for (const { dir, disk } of places) {
+    // a link is not looked through: on a disk from somebody else it may lead to a server, which Windows would send the sign-in data to
+    if (!(await fsp.lstat(dir).then((s) => s.isDirectory(), () => false))) continue;
     for (const name of await fsp.readdir(dir).catch(() => [] as string[])) {
       const m = FILE_RE.exec(name);
       const path = join(dir, name);
