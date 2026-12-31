@@ -21,7 +21,8 @@ keyref keeps secrets on the user's computer. You get a reference, never the raw 
 | The person pasted the output of `bash install.sh` or its check | [Read the installer](#read-the-installer) |
 | Backup, a new computer, a lost password or initial key, GitHub | [Backup and recovery](#backup-and-recovery) |
 | The screen or `keyref status` shows a sync problem | [Sync problems](#sync-problems) |
-| New version, removal, Windows | [Update and remove](#update-and-remove) |
+| New version, removal | [Update and remove](#update-and-remove) |
+| The person uses Windows | [Windows](#windows) |
 
 The person's own guide is `INSTALL.html`, in Korean and English. Send the person to one card of it, for example `INSTALL.html#setup-write`. To try keyref with no real key, follow `examples/hello-keyref/README.md` with them.
 
@@ -161,6 +162,19 @@ The check prints one line per row: `ok`, `warn` or `problem` (`됨`, `주의`, `
 | Setup | 설정 | `keyref setup`, by the person |
 | Sync | 동기화 | See [Sync problems](#sync-problems) |
 
+## Windows
+
+Windows 10 (1809 or newer) and 11, 64-bit. A CI job runs the install, the first setup, an update and the check on Windows. No person has tried it by hand on a real PC yet: say so. The steps for the person, what Windows can block, and the Windows form of each Mac command are in the Windows section of `README.md` (Korean).
+
+- Install and update: `powershell -ExecutionPolicy Bypass -File install.ps1` in the folder that shows `install.ps1`, in an ordinary PowerShell window, not as administrator. `-ExecutionPolicy Bypass` counts for that run only. Never have the person run `Set-ExecutionPolicy`.
+- Check, which you may run yourself: the same line with `-Check` at the end. Options: `-Yes`, `-Lang ko|en`.
+- The steps are `[1/5]` to `[5/5]`: Windows, git, Bun, the app, the check. When it stops it prints `Why:` and `To do:` as on a Mac.
+- git is required: without it the app opens, but the first setup cannot make the vault (`cannot create the vault`). The installer downloads MinGit to `%LOCALAPPDATA%\Programs\Git` when there is no git, and stops when the git on PATH is older than 2.28. `gh` is optional and is not installed: https://cli.github.com.
+- The check has no row for a signature or a command link, and one for git. Program version, git, PATH, Start at login: run the install line again. App and screen without a screen: `Get-NetTCPConnection -LocalPort 47653 -State Listen | Select-Object OwningProcess`. Login and Repository are optional, as on a Mac; the app itself checks the repository, and a refusal shows in the Sync row.
+- `keyref` is found only in a window opened after the install.
+- Data folder: `%LOCALAPPDATA%\keyref`. Start at login: the value `keyref` in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+- Smart App Control (Windows 11) can block `keyref.exe`, which has no signature. There is no exception for one app. Turning it off lowers the protection of the whole computer: that is the person's decision, not your advice.
+
 ## Backup and recovery
 
 No tool and no command backs up, recovers or changes the repository address. The person does it on the screen with their password. You explain and check.
@@ -258,7 +272,7 @@ A sync that was cut off can leave `<record>.json.held` in `sync-kept/<number>/` 
 - `~/.local/state/keyref-install`: a note of the installer. It holds no keys.
 - Only from an older installer: the credential lines of `gh auth setup-git` in `~/.gitconfig`, if nothing else uses them, and an app folder `~/keyref`. Check that folder for the person's own changes first.
 
-**Windows.** `install.sh` is for macOS. The steps are in the Windows section of `README.md`. They have not been tested with the current code: say so.
+On Windows, see [Windows](#windows).
 
 ## Limits to tell the person
 

@@ -91,16 +91,20 @@ jobs:
 
   # Does not wait for the tests (no `needs`). Real install, twice, into a temp data folder and a temp HOME (never a user's
   # folders; the script refuses to run unless GITHUB_ACTIONS=true and RUNNER_TEMP are set). Checks `keyref status` found
-  # by name in a new shell and that the data files stay the same.
+  # by name in a new shell and that the data files stay the same. Two machines:
+  #   ci-install-check.ts  `bun run install-app`, three reinstalls with the daemon running, and the start at login
+  #   ci-install-ps1.ts    install.ps1 as a person runs it: PowerShell 5.1 and the folder of a downloaded ZIP; first without git and Bun
+  #                        (both are downloaded and their SHA-256 checked) with the first setup, then the update, then `-Check`
   install-check:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    name: install-check (${{ matrix.os }})
+    name: install-check (${{ matrix.os }}, ${{ matrix.script }})
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest]
+        script: [ci-install-check.ts, ci-install-ps1.ts]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -115,7 +119,7 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
 
-      - name: Install, reinstall with the daemon running, check the command
-        timeout-minutes: 6
+      - name: Install, install again with the daemon running, check the command
+        timeout-minutes: 12
         shell: bash
-        run: bun scripts/ci-install-check.ts
+        run: bun scripts/${{ matrix.script }}
