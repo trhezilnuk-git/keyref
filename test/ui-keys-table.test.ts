@@ -201,6 +201,20 @@ describe("the chips", () => {
     expect(page.byFk("only:all").props["aria-pressed"]).toBe("true");
   });
 
+  test("once the chosen to do chip has run out the choice is all, also when something to do comes later", async () => {
+    const model = { secrets: SECRETS as Secret[], projects: PROJECTS, approvals: [] };
+    const page = open({ model });
+    await page.look("a");
+    await page.press("only:todo");
+    model.secrets = [SECRETS[0]!];
+    page.view.update();
+    expect(page.kept.at(-1)).toEqual({ find: "a", only: "all", sort: null }); // the screen that is built next starts with it too
+    model.secrets = SECRETS;
+    page.view.update();
+    expect(page.byFk("only:all").props["aria-pressed"]).toBe("true");
+    expect(page.ids()).toEqual(["mango", "apple", "zebra"]);
+  });
+
   test("the chosen key stays on the right when it is filtered out, and so does a form with what was typed", async () => {
     const page = open({ selectedId: "mango" });
     await page.press("only:todo");

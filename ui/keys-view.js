@@ -251,6 +251,11 @@ export function buildKeysView(deps) {
         : el("ul", { class: "plain" }, users.map((p) => el("li", {}, el("a", { href: `#/projects/${encodeURIComponent(p.id)}`, "data-fk": `project:${p.id}` }, p.name))))));
   };
   const update = () => {
+    const only = chosenChip(state, deps.model);
+    if (only !== state.only) { // the chip is gone: something to do that comes later must not narrow the list by itself
+      state = { ...state, only };
+      deps.keepKeysShown?.(state);
+    }
     const shown = shownKeys(state, deps.model, refLabel);
     const open = (s) => () => go(`#/keys/${encodeURIComponent(s.id)}`);
     redraw(gettingStarted, () => [starter("")].filter(Boolean));
