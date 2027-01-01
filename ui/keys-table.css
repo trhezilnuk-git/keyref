@@ -45,8 +45,7 @@
 }
 
 .keys-table table {
-  width: 100%;
-  table-layout: fixed;
+  width: 100%; /* laid out by what the cells hold: see the widths below */
   border-collapse: separate; /* a head that stays loses its line when borders are shared */
   border-spacing: 0;
   font-size: 0.875rem;
@@ -81,9 +80,14 @@
   cursor: pointer;
 }
 
-.keys-table .dir::after {
+.keys-table .dir::after,
+.keys-table [aria-sort="none"] button::after {
   content: " ▲";
   font-size: 0.625rem;
+}
+
+.keys-table [aria-sort="none"] button::after {
+  visibility: hidden; /* the arrow has its room from the start: sorting moves no column */
 }
 
 .keys-table [aria-sort="descending"] .dir::after {
@@ -159,17 +163,23 @@
   margin: 0 0.25rem 0.15rem 0;
 }
 
-.keys-table th.k-name { width: 36.5%; }
-.keys-table th.k-ref { width: 12%; }
-.keys-table th.k-env { width: 14.5%; }
-.keys-table th.k-projects { width: 8.5%; }
-.keys-table th.k-when { width: 14.5%; }
+/* No width here depends on a font. A column that stays on one line is as wide as what it holds (1px is less than any of them, so the
+   browser takes the least that fits), and the name takes what is left and is the one that gives way. */
+.keys-table th.k-ref,
+.keys-table th.k-projects,
+.keys-table th.k-when { width: 1px; }
+.keys-table th.k-env,
+.keys-table th.k-status { width: 14.5%; } /* more when it needs more; two badges or a long name turn */
 
-/* "Copy stand-in key" and a date with its month in letters are longer */
-:lang(en) .keys-table th.k-name { width: 28.5%; }
-:lang(en) .keys-table th.k-ref { width: 19%; }
-:lang(en) .keys-table th.k-env { width: 14%; }
-:lang(en) .keys-table th.k-projects { width: 9.5%; }
+.keys-table th.k-env::after {
+  content: "";
+  display: block;
+  width: 12ch; /* the least: a word of a usual name, as CLOUDFLARE_ */
+}
+
+.keys-table .k-when time {
+  white-space: nowrap;
+}
 
 .copy-ref {
   min-height: 1.75rem;
@@ -195,21 +205,13 @@ mark {
   color: var(--warn-ink);
 }
 
-/* The widths leave room for a scroll bar of 15px (Windows, a Mac with a mouse): the same columns show with it and without it. */
+/* The limits leave room for a scroll bar of 15px (Windows, a Mac with a mouse): the same columns show with it and without it. */
 @container keys-table (max-width: 659px) {
   .k-env {
     display: none;
   }
 
-  .keys-table th.k-name { width: 40.5%; }
-  .keys-table th.k-ref { width: 14.5%; }
-  .keys-table th.k-projects { width: 10.5%; }
-  .keys-table th.k-when { width: 17.5%; }
 
-  :lang(en) .keys-table th.k-name { width: 29.5%; }
-  :lang(en) .keys-table th.k-ref { width: 23.5%; }
-  :lang(en) .keys-table th.k-projects { width: 11.5%; }
-  :lang(en) .keys-table th.k-when { width: 18%; }
 }
 
 @container keys-table (max-width: 539px) {
@@ -217,13 +219,7 @@ mark {
     display: none;
   }
 
-  .keys-table th.k-name { width: 44%; }
-  .keys-table th.k-ref { width: 16.5%; }
-  .keys-table th.k-when { width: 20%; }
 
-  :lang(en) .keys-table th.k-name { width: 34%; }
-  :lang(en) .keys-table th.k-ref { width: 26%; }
-  :lang(en) .keys-table th.k-when { width: 20%; }
 }
 
 @container keys-table (max-width: 479px) {

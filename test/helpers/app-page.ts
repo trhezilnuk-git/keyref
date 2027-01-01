@@ -22,6 +22,8 @@ export type AppPage = {
   press(expression: string): Promise<void>;
   /** Changes what the page is told for a request, from now on and after a reload. */
   answer(replies: Replies): Promise<void>;
+  /** The fonts the computer really drew the text of this element with. */
+  fonts(expression: string): Promise<string[]>;
   shot(): Promise<Uint8Array>;
   close(): Promise<void>;
 };
@@ -76,6 +78,8 @@ export async function openAppPage({ state = "open", replies = {}, lang = "ko", w
     const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
     const cmd = (method: string, params: object = {}): Promise<any> => send(method, params, sessionId);
     await cmd("Page.enable");
+    await cmd("DOM.enable");
+    await cmd("CSS.enable");
     const js = async <T>(expression: string): Promise<T> => {
       const r = await cmd("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
       if (r.exceptionDetails) throw new Error(`page: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
@@ -93,6 +97,12 @@ export async function openAppPage({ state = "open", replies = {}, lang = "ko", w
     return {
       core, js, waitFor, close,
       answer: (next) => js(`sessionStorage.setItem("test.replies", JSON.stringify(Object.assign(window.__replies, ${JSON.stringify(next)})))`),
+      fonts: async (expression) => {
+        await cmd("DOM.getDocument");
+        const { result } = await cmd("Runtime.evaluate", { expression });
+        const { nodeId } = await cmd("DOM.requestNode", { objectId: result.objectId });
+        return (await cmd("CSS.getPlatformFontsForNode", { nodeId })).fonts.map((f: { familyName: string }) => f.familyName);
+      },
       shot: async () => Buffer.from((await cmd("Page.captureScreenshot", { format: "png" })).data, "base64"),
       size: (width, height) => cmd("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }),
       go: (hash) => js(`(async () => { location.hash = ${JSON.stringify(hash)}; await new Promise((r) => setTimeout(r, 200)); })()`),

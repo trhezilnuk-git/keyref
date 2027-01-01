@@ -43,6 +43,33 @@ const outOf = (column: string): string => `(() => {
   return [...(col.scrollWidth > col.clientWidth ? ["the column scrolls sideways"] : []), ...out.map((n) => n.tagName + "." + n.className + ": " + n.textContent.slice(0, 40))];
 })()`;
 
+/** The parts of the table that stay on one line, and how far each one goes past the padding of its cell. */
+const SHORT = `[...document.querySelectorAll("#main th, #main td .copy-ref, #main td .badge, #main td time, #main td.k-projects")].filter((n) => n.getClientRects().length > 0).map((n) => {
+  const cell = n.closest("th, td"), box = cell.getBoundingClientRect(), r = document.createRange();
+  r.selectNodeContents(cell);
+  const right = n === cell ? r.getBoundingClientRect().right : n.getBoundingClientRect().right;
+  return { n, column: cell.tagName.toLowerCase() + "." + cell.className, text: n.textContent, cell: box.width, over: right - (box.right - parseFloat(getComputedStyle(cell).paddingRight)) };
+})`;
+const pastTheirCell = (page: AppPage): Promise<string[]> => page.js(`[...new Set(${SHORT}.filter((s) => s.over > 0.5).map((s) => s.column + " '" + s.text + "' is " + s.over.toFixed(1) + "px past the padding of its cell of " + s.cell.toFixed(1) + "px"))]`);
+/** For a failure on a computer one cannot look at: how wide the cells are and which fonts were really used. */
+async function measured(page: AppPage): Promise<string> {
+  const lines: string[] = [];
+  for (const part of ["th.k-ref", "td .word", "td .copy-ref", "td.k-env", "td.k-projects", "td time", "td .badge"]) {
+    const node = `document.querySelector("#main ${part}")`;
+    const size = await page.js<string>(`(() => { const n = ${node}, c = n.closest("th, td"); return "cell " + c.getBoundingClientRect().width.toFixed(1) + "px, it " + n.getBoundingClientRect().width.toFixed(1) + "px"; })()`);
+    lines.push(`${part}: ${size}, ${(await page.fonts(node)).join(" + ") || "no text"}`);
+  }
+  return lines.join("\n");
+}
+/** Letters this much wider than those of this computer, as another system may have: by the space after each, so no font has to be there.
+ * A Hangul letter is about 0.9em wide and a Latin one 0.55em. The sheet is made in script: the page's policy refuses a style element. */
+const widen = (page: AppPage, percent: number, letters: "hangul" | "all"): Promise<void> => page.js(`(() => {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync("${letters === "hangul" ? "#main :is(th, th button, .copy-ref, .badge, time)" : "#main :is(th, td, button, .badge, time):not(.k-env)"} { letter-spacing: ${((letters === "hangul" ? 0.9 : 0.55) * percent) / 100}em; }");
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+})()`);
+const usualLetters = (page: AppPage): Promise<void> => page.js(`document.adoptedStyleSheets = document.adoptedStyleSheets.slice(0, 1)`); // the scroll bars stay
+
 describe("the keys screen, in Chrome", () => {
   let page: AppPage;
   let long = "";
@@ -94,17 +121,25 @@ describe("the keys screen, in Chrome", () => {
   });
 
   // D184: more keys at a glance. 56px: the name, one line about it, and the space around them.
-  test.each([["ko", 1440, 57], ["en", 1440, 57], ["ko", 1200, 57], ["en", 1200, 79], ["ko", 768, 57], ["en", 768, 79], ["ko", 540, 57], ["en", 540, 79]] as const)("%s %i: a usual key is at most %ipx high, the head one line, and no word is broken", async (lang, width, most) => {
+  test.each([["ko", 1440, 57], ["en", 1440, 57], ["ko", 1200, 57], ["en", 1200, 79], ["ko", 768, 57], ["en", 768, 79], ["ko", 540, 57], ["en", 540, 79],
+    // the same with wider letters: the widths of the table may not depend on the fonts of one system
+    ["ko", 1440, 57, 20, "hangul"], ["ko", 1200, 57, 20, "hangul"], ["ko", 768, 57, 20, "hangul"], ["ko", 540, 57, 20, "hangul"], ["en", 1440, 79, 10, "all"], ["en", 1200, 79, 10, "all"],
+  ] as [lang: "ko" | "en", width: number, most: number, wider?: number, letters?: "hangul" | "all"][])("%s %i: a usual key is at most %ipx high, the head one line, and no word is broken (wider letters: %p %p)", async (lang, width, most, wider = 0, letters = "all") => {
     await page.js(`document.querySelector('#lang button[data-value="${lang}"]').click()`);
     try {
       await open(width);
+      if (wider > 0) {
+        const button = `document.querySelector("#main .copy-ref").getBoundingClientRect().width`;
+        const before = await page.js<number>(button);
+        await widen(page, wider, letters);
+        expect(await page.js<number>(button)).toBeGreaterThan(before * (1 + wider / 300)); // the letters did get wider (the space around them did not)
+      }
       const seen = await page.js<{ rows: number[]; lines: number[]; words: number[] }>(`(() => {
         const usual = ${ROWS}.filter((r) => r.querySelectorAll(".badge").length === 1 && !r.textContent.includes("${LONG}"));
         return { rows: usual.map((r) => r.getBoundingClientRect().height), lines: [...document.querySelectorAll("#main th, #main .k-when time")].filter((n) => n.getClientRects().length > 0).map(${LINES}),
           words: usual.flatMap((r) => [...r.querySelectorAll(".word")]).map(${LINES}) };
       })()`);
-      const apart = `(n) => { const cell = n.parentElement, next = parseFloat(getComputedStyle(cell).paddingRight); return n.getBoundingClientRect().right <= cell.getBoundingClientRect().right - next + 0.5; }`;
-      expect(await page.js<boolean>(`[...document.querySelectorAll("#main td .copy-ref, #main td .badge, #main td time")].every(${apart})`)).toBe(true); // no cell runs into the next
+      expect(await pastTheirCell(page)).toEqual([]); // no cell runs into the next
       expect(seen.rows.length).toBeGreaterThan(50);
       expect(Math.max(...seen.rows)).toBeLessThanOrEqual(most); // with its line; in English at 1200 a longer name turns once
       expect(Math.max(...seen.lines)).toBe(1);
@@ -116,8 +151,25 @@ describe("the keys screen, in Chrome", () => {
         while (texts.nextNode()) for (const [i, letter] of [...texts.currentNode.data].entries()) { r.setStart(texts.currentNode, i); r.setEnd(texts.currentNode, i + 1); const top = r.getBoundingClientRect().top; if (last !== null && top > last + 5 && before !== "_") out.push(n.textContent + " at " + letter); last = top; before = letter; }
         return out; })`)).toEqual([]);
       expect(await page.js<string[]>(outOf("main"))).toEqual([]);
+    } catch (err) {
+      console.error(`${lang} ${width}, letters wider by ${wider}%:\n${await measured(page)}`);
+      throw err;
     } finally {
+      await usualLetters(page);
       await page.js(`document.querySelector('#lang button[data-value="ko"]').click()`);
+    }
+  });
+
+  test("sorting moves no column", async () => {
+    const lefts = `[...document.querySelectorAll("#main th")].map((h) => Math.round(h.getBoundingClientRect().left))`;
+    for (const width of [768, 1200, 1440]) {
+      await open(width);
+      const before = await page.js<number[]>(lefts);
+      for (const by of ["when", "when", "name"]) {
+        await page.js(`document.querySelector('[data-fk="sort:${by}"]').click()`);
+        expect(await page.js<string>(`document.querySelector("#main th.k-${by}").ariaSort`)).not.toBe("none");
+        expect(await page.js<number[]>(lefts)).toEqual(before);
+      }
     }
   });
 
@@ -157,7 +209,7 @@ describe("the keys screen, in Chrome", () => {
     await Bun.sleep(100);
     const row = `${ROWS}.find((r) => r.getBoundingClientRect().top > 300)`;
     const id = await page.js<string>(`${row}.id`);
-    await page.press(row);
+    await page.press(`${row}.querySelector(".k-projects")`); // a part of the row that is no button
     await page.waitFor(`document.querySelector('#main tr[aria-selected="true"]')?.id === ${JSON.stringify(id)}`, "the open key");
     expect(await page.js<number>(`${MAIN}.scrollTop`)).toBe(900);
     expect(await page.js<string>(FK)).toBe(`key:${id.slice(4)}`);
