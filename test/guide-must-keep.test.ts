@@ -98,7 +98,7 @@ describe("the guide says what the screen says", () => {
   });
   test("every word of the chip and the first words of every band are in the card about notices", () => {
     for (const [end, t] of LANGS) {
-      for (const key of ["chip.stopped", "chip.undo", "chip.old", "chip.checking", "sync.pending", ...["offline", "auth", "public-repo", "rollback", "corrupt", "stuck"].map((p) => `sync.problem.${p}`)]) has(`sync-problem${end}`, t(key));
+      for (const key of ["chip.stopped", "chip.undo", "chip.old", "chip.checking", "chip.uncheckable", "sync.pending", ...["offline", "auth", "public-repo", "rollback", "corrupt", "stuck"].map((p) => `sync.problem.${p}`)]) has(`sync-problem${end}`, t(key));
       for (const key of ["alert.none", "alert.same_disk", "alert.no-folder", "alert.no-file", "alert.stopped", "alert.ask"]) has(`sync-problem${end}`, t(key, { why: "", account: "" }).split(". ")[0]!);
       has(`sync-problem${end}`, t("alert.stale", { n: "○", why: "" }).trim().replace(/\.$/, ""));
       has(`sync-problem${end}`, t("alert.failed", { why: "" }).trim().replace(/\.$/, ""));

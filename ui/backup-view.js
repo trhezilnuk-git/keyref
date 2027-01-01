@@ -29,11 +29,13 @@ export function problemText(t, folder) {
 const LINE = {
   unread: "settings.unread", off: "settings.backup_none", failed: "backup.bad", waiting: "backup.first", "same-disk": "settings.backup_same_disk", "no-folder": "settings.backup_gone",
   "no-file": "settings.backup_gone", away: "settings.backup_away", late: "settings.backup_late", unseen: "settings.backup_unseen", checking: "settings.backup_checking",
+  uncheckable: "settings.backup_uncheckable",
 };
 const DONE_LINE = { unplugged: "settings.backup_unplugged", cloud: "settings.backup_cloud", disk: "settings.backup_ok" };
 const BADGE = {
   done: ["badge ok", "backup.ok"], failed: ["badge bad", "backup.bad"], waiting: ["badge", "backup.first"], "same-disk": ["badge", "backup.ok"], "no-folder": ["badge bad", "backup.gone"],
   "no-file": ["badge bad", "backup.gone"], away: ["badge", "backup.away"], late: ["badge", "backup.late"], unseen: ["badge", "backup.unseen"], checking: ["badge", "backup.checking"],
+  uncheckable: ["badge", "backup.uncheckable"],
 };
 // What "done" rests on: the disk was there last time, a cloud gets the file, or the file is on a disk that is plugged in.
 const doneKind = (folder) => (folder.there === "away" ? "unplugged" : folder.sameDisk && folder.cloudPlace ? "cloud" : "disk");

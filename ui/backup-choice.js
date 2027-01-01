@@ -29,14 +29,14 @@ function filesState(backup) {
   if (there === "away" && changed) return "away";
   if (there !== "file" && there !== "away") return "unseen";
   if (folder.sameDisk && !folder.cloudPlace) return "same-disk"; // one disk breaks as a whole; a name like a cloud proves nothing
-  if (!folder.sameDisk && !folder.cloudPlace && !folder.diskChecked) return "checking"; // a folder of an older version, just after the update
+  if (!folder.sameDisk && !folder.cloudPlace && !folder.diskChecked) return folder.diskUncheckable ? "uncheckable" : "checking"; // not asked yet, just after the update
   return folder.late && there === "file" ? "late" : "done";
 }
 
 /**
  * github: done, off, waiting (nothing sent yet), stopped, offline, old (nothing heard for a while), unread. files: done, off,
  * waiting, failed, no-folder, no-file, away (unplugged, and a key changed since), late, same-disk,
- * checking (is it another disk than the computer's?), unseen (no answer), unread.
+ * checking (is it another disk than the computer's?), uncheckable (no system can tell, so another disk has to be used), unseen (no answer), unread.
  * state: done (one is enough), needed, or unknown (none is known to work, and one could not be read).
  * @param {{ remote?: any, backup?: any, sync?: any }} model
  * @param {number} now

@@ -340,6 +340,82 @@ describe("the state says what is there now", () => {
       await minutes(1);
       expect([await checked(), asked.length]).toEqual([true, 2]);
     });
+    test("still no answer after three times: it cannot be checked, until an answer comes after all", async () => {
+      await fromOldVersion();
+      answer = null;
+      const cannot = async (): Promise<boolean | undefined> => (await shown())?.diskUncheckable;
+      expect(await cannot()).toBe(false); // not asked yet
+      await started(async () => asked.length > 0);
+      await minutes(1);
+      expect([asked.length, await cannot()]).toEqual([2, false]); // a slow start is no reason to buy a disk
+      await minutes(2);
+      expect([asked.length, await cannot()]).toEqual([3, true]);
+      answer = false;
+      await minutes(4);
+      expect([await checked(), await cannot()]).toEqual([true, false]);
+      answer = null;
+      for (let i = 0; i < 3; i++) await a.backup.now();
+      expect([await checked(), await cannot()]).toEqual([true, false]); // what was known stays
+    });
+    test("without an answer it is asked less and less often: after 1, 2, 4 minutes, and at last once an hour", async () => {
+      await fromOldVersion();
+      answer = null;
+      await started(async () => asked.length > 0);
+      const after: number[] = [];
+      for (let minute = 1, before = 1; minute <= 260; minute++) {
+        await minutes(1);
+        if (asked.length > before) after.push(minute);
+        before = asked.length;
+      }
+      expect(after).toEqual([1, 3, 7, 15, 31, 63, 123, 183, 243]);
+    });
+    test("a disk that is plugged in again, or a press on 'back up now', is asked about at once", async () => {
+      await fromOldVersion();
+      answer = null;
+      await started(async () => asked.length > 0);
+      await minutes(20);
+      const before = asked.length;
+      disk.unplug();
+      await minutes(0.5);
+      expect(asked.length).toBe(before);
+      disk.plug();
+      await minutes(0.2);
+      expect(asked.length).toBe(before + 1);
+      await a.backup.now();
+      expect(asked.length).toBe(before + 2);
+    });
+    test("a disk that stops while it is asked about holds no save, no choice of a folder and no backup by itself", async () => {
+      await fromOldVersion();
+      world.disks.sharesDrive = (dir) => (asked.push(dir), new Promise(() => {}));
+      const from = Date.now();
+      const choosing = a.backup.setFolder(disk.path, false);
+      await a.put(ref("second"), fakeValue());
+      expect(Date.now() - from).toBeLessThan(350); // not after the limit of the disk
+      await choosing;
+      expect(await shown()).toMatchObject({ there: "no-file", diskChecked: false });
+      await minutes(2);
+      expect(await shown()).toMatchObject({ there: "file", changed: false, lastError: null });
+      await a.put(ref("third"), fakeValue());
+      await commit();
+      await minutes(2);
+      expect(await shown()).toMatchObject({ there: "file", changed: false });
+      expect(asked).toHaveLength(1); // a question that hangs is not asked again on top of itself
+    });
+    test("choosing a folder looks at the disk outside the line of saves", async () => {
+      let open = (): void => {};
+      const busy = a.core.enqueue(() => new Promise<void>((resolve) => (open = resolve)), { vault: false });
+      await expect(a.backup.setFolder(join(world.root, "no-such-folder"), false)).rejects.toMatchObject({ reason: "no-folder" });
+      open();
+      await busy;
+    });
+    test("another folder is asked about from the beginning", async () => {
+      await fromOldVersion();
+      answer = null;
+      for (let i = 0; i < 3; i++) await a.backup.now();
+      expect((await shown())?.diskUncheckable).toBe(true);
+      await a.backup.setFolder(disk.path, false);
+      expect((await shown())?.diskUncheckable).toBe(false);
+    });
     test("each backup asks once more, and what was known stays when there is no answer", async () => {
       await fromOldVersion();
       await a.backup.now();

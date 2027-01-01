@@ -56,6 +56,12 @@ jobs:
           bun build --compile test/risk/mcp-compile-entry.ts --outfile dist/keyref-risk.exe
           ./dist/keyref-risk.exe
 
+      # Makes a local user who is no administrator, asks as that user which disk a letter is on, and removes the user. The script
+      # refuses to run unless GITHUB_ACTIONS=true and RUNNER_TEMP are set.
+      - name: Ask about the disk as an ordinary user (Windows)
+        timeout-minutes: 1
+        run: bun scripts/ci-disk-query.ts
+
   test:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: test (${{ matrix.os }} ${{ matrix.shard }}/${{ matrix.shards }})

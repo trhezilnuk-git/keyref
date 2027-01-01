@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fsp from "node:fs/promises";
 import { mkdtempSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLook, patient, sharesDrive, type Look } from "../src/backup-place";
 import type { RunTool, ToolResult } from "../src/platform";
@@ -143,6 +143,7 @@ describe("is it on another disk than the computer, or in a real cloud place", ()
     for (const name of ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"]) expect((await look(dir, { sameDisk: true }, { [name]: join(user, "OneDrive") }, "win32")).cloudPlace).toBe(true);
     expect((await look(dir, { sameDisk: true }, {}, "win32")).cloudPlace).toBe(false);
     expect((await look(dir, { sameDisk: true }, { OneDrive: join(user, "OneDrive") }, "darwin")).cloudPlace).toBe(false);
+    for (const wide of [user, root, "/", `${user}/`]) expect([wide, (await look(dir, { sameDisk: true }, { OneDrive: wide }, "win32")).cloudPlace]).toEqual([wide, false]); // then every folder would be a cloud
     await fsp.symlink(join(user, "OneDrive"), join(user, "way"));
     expect((await look(dir, { sameDisk: true }, { OneDrive: join(user, "way") }, "win32")).cloudPlace).toBe(false);
   });
@@ -171,7 +172,7 @@ describe("another volume of the same disk", () => {
     const calls: unknown[] = [];
     const dir = await folderIn(disk.path);
     expect(await sharesDrive({ dir, home, run: tool(calls, { stdout }), platform: "darwin", deviceOf })).toBe(same);
-    expect(calls).toEqual([["diskutil", ["info", "-plist", disk.path], undefined]]); // the volume, not the folder: diskutil knows no folders
+    expect(calls).toEqual([["mount", [], undefined], ["diskutil", ["info", "-plist", disk.path], undefined]]); // the volume, not the folder: diskutil knows no folders
   });
   // The words in the names of the partitions are in the language of Windows; only the first number is the disk.
   const LISTS = { same: "C:=Disk #0, Partition #2\r\nD:=Disk #0, Partition #3\r\n", usb: "C:=\ub514\uc2a4\ud06c #0, \ud30c\ud2f0\uc158 #2\r\nD:=\ub514\uc2a4\ud06c #1, \ud30c\ud2f0\uc158 #0\r\n", spanned: "C:=Disk #0, Partition #1\r\nD:=Disk #1, Partition #0\r\nD:=Disk #0, Partition #4\r\n" };
@@ -184,6 +185,40 @@ describe("another volume of the same disk", () => {
   });
   test("Windows: an error, or a letter that is on no disk it knows, is no answer", async () => {
     expect([await onWindows({ code: 1, stdout: LISTS.usb }), await onWindows({ stdout: "" }), await onWindows({ stdout: "C:=Disk #0, Partition #2" })]).toEqual([null, null, null]);
+  });
+  // D187: another device, unless the computer is connected to itself.
+  const ownAddress = Object.values(networkInterfaces()).flat().find((a) => a?.internal === false && a.family === "IPv4")?.address ?? "127.0.0.1";
+  const onNetwork = async (source: string, type: string, names: Partial<ToolResult> = {}): Promise<boolean | null> => {
+    const run: RunTool = async (name, args) => {
+      if (name === "mount") return { code: 0, stdout: `/dev/disk3s1 on / (apfs, local)\n${source} on ${disk.path} (${type}, nodev, nosuid)\n`, stderr: "" };
+      if (name === "scutil") return { code: 0, stdout: args[1] === "ComputerName" ? "\uc11c\uc7ac\u2019s Mac\n" : "seojae-mac\n", stderr: "", ...names };
+      return { code: 1, stdout: "", stderr: "" }; // diskutil knows no network drive
+    };
+    return sharesDrive({ dir: await folderIn(disk.path), home, run, platform: "darwin", deviceOf });
+  };
+  test.each([
+    ["//me@nas.local/backup", "smbfs"], ["//me:x%40y@DiskStation._smb._tcp.local/My%20Files", "smbfs"], ["//192.0.2.7:4450/backup", "smbfs"], ["//me@[2001:db8::7]/backup", "smbfs"],
+    ["//me@nas/backup", "afpfs"], ["nas.local:/volume1/backup", "nfs"], ["[2001:db8::7]:/backup", "nfs"], ["https://dav.example.com:5006/home/", "webdav"],
+  ])("macOS, a network drive is another device: %s (%s)", async (source, type) => {
+    expect(await onNetwork(source, type)).toBe(false);
+  });
+  test.each([
+    ["//me@localhost/backup", "smbfs"], ["//me@LOCALHOST:4450/backup", "smbfs"], ["//me@127.0.0.1/backup", "smbfs"], ["//me@[::1]/backup", "smbfs"], ["localhost:/backup", "nfs"], ["http://127.0.0.1:8080/", "webdav"],
+    [`//me@${hostname()}/backup`, "smbfs"], [`//me@${ownAddress}/backup`, "smbfs"], ["//me@Seojae-Mac.local/backup", "smbfs"], ["//me@%EC%84%9C%EC%9E%AC%E2%80%99s%20Mac._smb._tcp.local/backup", "smbfs"],
+  ])("macOS, this computer connected to itself is not: %s (%s)", async (source, type) => {
+    expect(await onNetwork(source, type)).toBe(true);
+  });
+  test("macOS: a network drive whose computer cannot be read, or an own name that cannot, is no answer", async () => {
+    expect([await onNetwork("afp_0TQCeP0IXk2v", "afpfs"), await onNetwork("//me@nas.local/backup", "smbfs", { code: 1 }), await onNetwork("//me@%E0%A4%A/backup", "smbfs")]).toEqual([null, null, null]);
+  });
+  test("macOS: a program that shows a folder as a disk is not a network drive that macOS knows", async () => {
+    expect(await onNetwork("me@nas.local:/backup", "macfuse")).toBeNull();
+  });
+  test("Windows: a network drive is another device, this computer connected to itself is not, also when the disks are refused", async () => {
+    const drive = (provider: string, code = 0) => onWindows({ code, stdout: `D:=${provider}\r\n${code === 0 ? "C:=Disk #0, Partition #2\r\n" : ""}` });
+    for (const there of ["\\\\nas\\backup", "\\\\192.0.2.7\\backup 1", "\\\\dav.example.com@SSL@5006\\DavWWWRoot"]) expect([there, await drive(there), await drive(there, 1)]).toEqual([there, false, false]);
+    for (const own of ["\\\\localhost\\backup", "\\\\127.0.0.1\\d$", `\\\\${hostname().toUpperCase()}\\backup`, `\\\\${ownAddress}\\backup`, "\\\\wsl$\\Ubuntu", "\\\\wsl.localhost\\Ubuntu"]) expect([own, await drive(own)]).toEqual([own, true]);
+    expect(await drive("")).toBeNull();
   });
   test("the same volume: yes, and no tool is asked", async () => {
     const calls: unknown[] = [];
