@@ -1,35 +1,46 @@
-// keyref: is one of the two backups really working (D180)? The one place that decides it. The settings list, the two backup pages,
+// keyref: is one of the two backups really working, now (D180, D185)? The one place that decides it. The settings list, the two backup pages,
 // the band and the chip all ask here, so no two places can say different things.
 
 // keyref could not ask GitHub: nobody has to do anything, but nothing is known either.
 export const PASSING = ["offline", "bad-answer", "git-blocked"];
-const UNKNOWN = ["unread", "offline"];
+const UNKNOWN = ["unread", "offline", "old", "unseen"];
+const FRESH_MS = 15 * 60_000; // keyref asks GitHub every minute, or at the latest after some minutes when that failed
 
-function githubState(remote, sync) {
+function githubState(remote, sync, now) {
   if (!remote) return "unread";
   if (remote.mode === "off") return "off";
   if (remote.mode === "stopped") return PASSING.includes(remote.reason) ? "offline" : "stopped";
   if (!sync) return "unread";
   if (sync.problem) return sync.problem === "offline" ? "offline" : "stopped";
-  return sync.lastSeenRemote ? "done" : "waiting"; // not lastSyncedAt: that one stays when the repository is changed
+  if (!sync.lastSeenRemote) return "waiting"; // not lastSyncedAt: that one stays when the repository is changed
+  return Math.abs(now - Date.parse(sync.lastSyncedAt ?? "")) <= FRESH_MS ? "done" : "old"; // what worked once may have stopped without a word
 }
 
 function filesState(backup) {
   if (!backup) return "unread";
   const { folder } = backup;
   if (!folder) return "off";
-  if (folder.lastError) return "failed";
+  const { there, changed } = folder;
+  if (there === "no-folder" || (there === "no-file" && folder.lastOkAt)) return there;
+  // "folder not found" is about the last try. The disk is away on purpose, or it is back: what counts is whether a key waits.
+  const missed = folder.lastError === "folder-missing" && (there === "away" || (there === "file" && !changed));
+  if (folder.lastError && !missed) return "failed";
   if (!folder.lastOkAt) return "waiting";
-  return folder.sameDisk && !folder.cloud ? "same-disk" : "done"; // one disk breaks as a whole
+  if (there === "away") return changed ? "away" : "done";
+  if (there !== "file") return "unseen";
+  if (folder.sameDisk && !folder.cloudPlace) return "same-disk"; // one disk breaks as a whole; a name like a cloud proves nothing
+  return folder.late ? "late" : "done";
 }
 
 /**
- * github: done, off, waiting (nothing sent yet), stopped, offline, unread. files: done, off, waiting, failed, same-disk, unread.
+ * github: done, off, waiting (nothing sent yet), stopped, offline, old (nothing heard for a while), unread. files: done, off,
+ * waiting, failed, no-folder, no-file, away (unplugged, and a key changed since), late, same-disk, unseen (no answer), unread.
  * state: done (one is enough), needed, or unknown (none is known to work, and one could not be read).
  * @param {{ remote?: any, backup?: any, sync?: any }} model
+ * @param {number} now
  */
-export function backupChoice({ remote, backup, sync }) {
-  const github = githubState(remote, sync);
+export function backupChoice({ remote, backup, sync }, now = Date.now()) {
+  const github = githubState(remote, sync, now);
   const files = filesState(backup);
   const all = [github, files];
   return { github, files, state: all.includes("done") ? "done" : all.some((s) => UNKNOWN.includes(s)) ? "unknown" : "needed" };
@@ -61,7 +72,7 @@ export function choiceNote({ el, t, choice, side }) {
   }
   const mark = markOf(choice, side);
   if (mark === "mark.skip") return box(el("p", {}, `${t(`choice.skip.${side}`)} ${choice[side] === "off" ? t("choice.turn_on") : why}`.trim()));
-  if (mark === null) return box(el("p", {}, t(`choice.done.${other}`)));
+  if (mark === null) return box(el("p", {}, `${t(`choice.done.${other}`)} ${why}`.trim()));
   if (choice[other] === "done") return box(el("p", {}, t("choice.both")));
   return box(el("p", {}, `${t(`choice.done.${side}`)} ${markOf(choice, other) === "mark.skip" ? t(`choice.skip_short.${other}`) : ""}`.trim()));
 }

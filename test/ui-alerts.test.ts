@@ -10,7 +10,7 @@ const { alertsOf, buildAlertBands, buildBlockedBox, chipOf } = (await import(`..
 const { buildKeysView } = (await import(`../ui/keys-view.js?as-module`.toString())) as typeof import("../ui/keys-view.js");
 const NOW = Date.parse("2026-12-30T12:00:00.000Z");
 const daysAgo = (n: number): string => new Date(NOW - n * 86_400_000).toISOString();
-const FOLDER = { dir: "/Volumes/KEYS/keyref-backup", lastOkAt: daysAgo(1), lastError: null as string | null, pendingSince: null as string | null };
+const FOLDER = { dir: "/Volumes/KEYS/keyref-backup", there: "file", lastOkAt: daysAgo(1), lastError: null as string | null, pendingSince: null as string | null };
 const backup = (folder: unknown, restorePending = false) => ({ folder, places: [], restorePending });
 const ON = { mode: "on", repo: "octo-fake/vault-fake", account: "octo-fake", reason: null };
 const stopped = (reason: string) => ({ ...ON, mode: "stopped", reason });

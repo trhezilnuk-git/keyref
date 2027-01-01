@@ -212,6 +212,7 @@ const backupSchema = z.strictObject({
   lastOkAt: z.string().nullable(),
   lastHead: z.string().nullable(),
   lastFile: z.string().nullable(),
+  lastBytes: z.number().int().positive().optional(), // not in a file of 0.1: then any size but 0 will do
   lastTriedAt: z.string().nullable(),
   lastError: z.enum(["folder-missing", "no-space", "write-failed", "verify-failed", "too-big"]).nullable(),
   pendingSince: z.string().nullable(),

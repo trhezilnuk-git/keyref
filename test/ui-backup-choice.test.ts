@@ -15,12 +15,13 @@ const { buildKeyCheckSettings } = (await load("keycheck.js")) as typeof import("
 usePage();
 
 const AT = "2026-12-30T05:10:00.000Z";
-const NOW = Date.parse("2026-12-31T05:10:00.000Z");
+const NOW = Date.now(); // the last upload has to be a fresh one
 const OFF = { mode: "off" };
 const ON = { mode: "on", repo: "octo-fake/vault-fake", account: "octo-fake", reason: null, checkedAt: AT, inherited: false };
-const SENT = { status: "synced", lastSyncedAt: AT, lastSeenRemote: "a".repeat(40), problem: null as string | null };
+const ago = (minutes: number): string => new Date(NOW - minutes * 60_000).toISOString();
+const SENT = { status: "synced", lastSyncedAt: ago(1), lastSeenRemote: "a".repeat(40), problem: null as string | null };
 const files = (extra: Record<string, unknown> = {}) => ({
-  folder: { dir: "/Volumes/KEYS/keyref-backup", cloud: null, sameDisk: false, lastOkAt: AT, lastError: null, pendingSince: null, lastFile: "a.krbak", lastBytes: 84_000, ...extra },
+  folder: { dir: "/Volumes/KEYS/keyref-backup", cloud: null, sameDisk: false, lastOkAt: AT, lastError: null, pendingSince: null, lastFile: "a.krbak", lastBytes: 84_000, there: "file", cloudPlace: false, changed: false, late: false, ...extra },
   places: [], restorePending: false, recovered: null,
 });
 const NO_FILES = { ...files(), folder: null };
@@ -40,12 +41,36 @@ const STATES: [string, State, [string | null, string | null, string, string[], s
   ["files fail", both(OFF, files({ lastError: "no-space" })), ["mark.one", "mark.one", "settings.backup_needed", ["failed"], "chip.off"]],
   ["files fail, GitHub works", both(ON, files({ lastError: "no-space" })), ["mark.done", "mark.skip", "settings.backup_done", ["failed"], null]],
   ["files on the same disk", both(OFF, files({ sameDisk: true })), ["mark.one", "mark.one", "settings.backup_needed", ["same-disk"], "chip.off"]],
-  ["files in a cloud folder", both(OFF, files({ sameDisk: true, cloud: "icloud" })), ["mark.skip", "mark.done", "settings.backup_done", [], "chip.files"]],
+  ["files in a cloud folder", both(OFF, files({ sameDisk: true, cloud: true, cloudPlace: true })), ["mark.skip", "mark.done", "settings.backup_done", [], "chip.files"]],
   ["files wait for the first one", both(OFF, files({ lastOkAt: null })), ["mark.one", "mark.one", "settings.backup_needed", [], "chip.off"]],
   ["nothing read yet, or locked", both(null, null, null), ["mark.one", "mark.one", "settings.backup_unknown", [], null]],
   ["offline, no files", both(ON, NO_FILES, { ...SENT, problem: "offline" }), ["mark.one", "mark.one", "settings.backup_unknown", [], null]],
   ["offline at the check, no files", both({ ...ON, mode: "stopped", reason: "offline" }, NO_FILES), ["mark.one", "mark.one", "settings.backup_unknown", [], null]],
   ["files work, GitHub not read", both(null, files(), null), [null, "mark.done", "settings.backup_some", [], null]],
+  // D185: each way in which "done" stops being true
+  ["the last file was deleted", both(OFF, files({ there: "no-file", lastBytes: null })), ["mark.one", "mark.one", "settings.backup_needed", ["gone"], "chip.off"]],
+  ["the folder was deleted", both(OFF, files({ there: "no-folder", lastBytes: null })), ["mark.one", "mark.one", "settings.backup_needed", ["gone"], "chip.off"]],
+  ["the folder was deleted and the next backup failed", both(OFF, files({ there: "no-folder", lastError: "folder-missing", changed: true })), ["mark.one", "mark.one", "settings.backup_needed", ["gone"], "chip.off"]],
+  ["the folder was deleted before the first backup", both(OFF, files({ there: "no-folder", lastOkAt: null })), ["mark.one", "mark.one", "settings.backup_needed", ["gone"], "chip.off"]],
+  ["the folder was deleted, GitHub works", both(ON, files({ there: "no-folder" })), ["mark.done", "mark.skip", "settings.backup_done", ["gone"], null]],
+  ["the disk is unplugged, nothing changed", both(OFF, files({ there: "away", lastBytes: null })), ["mark.skip", "mark.done", "settings.backup_done", [], "chip.files"]],
+  ["the same, after a try without the disk", both(OFF, files({ there: "away", lastError: "folder-missing" })), ["mark.skip", "mark.done", "settings.backup_done", [], "chip.files"]],
+  ["the disk is unplugged, a key changed", both(OFF, files({ there: "away", changed: true })), ["mark.one", "mark.one", "settings.backup_needed", [], "chip.off"]],
+  ["the disk is unplugged, and the last backup failed", both(OFF, files({ there: "away", lastError: "no-space" })), ["mark.one", "mark.one", "settings.backup_needed", ["failed"], "chip.off"]],
+  ["plugged in again, nothing changed", both(OFF, files({ lastError: "folder-missing" })), ["mark.skip", "mark.done", "settings.backup_done", [], "chip.files"]],
+  ["plugged in again, a key changed", both(OFF, files({ lastError: "folder-missing", changed: true })), ["mark.one", "mark.one", "settings.backup_needed", [], "chip.off"]],
+  ["a cloud by its name only, on this disk", both(OFF, files({ sameDisk: true, cloud: true })), ["mark.one", "mark.one", "settings.backup_needed", ["same-disk"], "chip.off"]],
+  ["a change waits too long, without an error", both(OFF, files({ changed: true, late: true, pendingSince: ago(20) })), ["mark.one", "mark.one", "settings.backup_needed", [], "chip.off"]],
+  ["a change waits since a moment", both(OFF, files({ changed: true, pendingSince: ago(2) })), ["mark.skip", "mark.done", "settings.backup_done", [], "chip.files"]],
+  ["the disk does not answer", both(OFF, files({ there: "unseen" })), ["mark.one", "mark.one", "settings.backup_unknown", [], "chip.off"]],
+  ["a state without the look at the disk", both(OFF, files({ there: undefined })), ["mark.one", "mark.one", "settings.backup_unknown", [], "chip.off"]],
+  ["the repository was deleted", both({ ...ON, mode: "stopped", reason: "no-access" }, NO_FILES), ["mark.one", "mark.one", "settings.backup_needed", ["stopped"], "chip.stopped"]],
+  ["signed out of GitHub", both({ ...ON, mode: "stopped", reason: "signed-out" }, NO_FILES), ["mark.one", "mark.one", "settings.backup_needed", ["stopped"], "chip.stopped"]],
+  ["on, but nothing was sent for a while", both(ON, NO_FILES, { ...SENT, lastSyncedAt: ago(20) }), ["mark.one", "mark.one", "settings.backup_unknown", [], "chip.old"]],
+  ["the same, and a key waits", both(ON, NO_FILES, { ...SENT, status: "pending", lastSyncedAt: ago(20) }), ["mark.one", "mark.one", "settings.backup_unknown", [], "chip.old"]],
+  ["never a time of an upload", both(ON, NO_FILES, { ...SENT, lastSyncedAt: null }), ["mark.one", "mark.one", "settings.backup_unknown", [], "chip.old"]],
+  ["a time that is still to come (the clock was set back)", both(ON, NO_FILES, { ...SENT, lastSyncedAt: ago(-60) }), ["mark.one", "mark.one", "settings.backup_unknown", [], "chip.old"]],
+  ["a changed key is on its way", both(ON, NO_FILES, { ...SENT, status: "pending", lastSyncedAt: ago(2) }), ["mark.done", "mark.skip", "settings.backup_done", [], null]],
   ["GitHub works, files not read", both(ON, null), ["mark.done", null, "settings.backup_some", [], null]],
 ];
 
@@ -64,11 +89,13 @@ const groups = (view: { node: FakeElement }) => view.node.all().filter((n) => n.
 
 describe.each([["ko", ko], ["en", en]] as const)("%s: every state says one thing everywhere", (_lang, t) => {
   test.each(STATES)("%s", (_name, state, [github, file, line, bands, chip]) => {
-    const { mark, view } = screen(state, null, t);
+    const { mark, row, view } = screen(state, null, t);
     expect([mark("github")?.textContent ?? null, mark("backup")?.textContent ?? null]).toEqual([github && t(github), file && t(file)]);
     expect(groups(view)[0]!.textContent).toContain(t(line));
     expect(alertsOf({ t, ...state, now: NOW } as any).map((a) => a.kind)).toEqual(bands);
     expect(chipOf({ t, ...state } as any)?.text ?? null).toEqual(chip && t(chip));
+    // the line of the row does not say "backed up" where the mark says it is not done
+    if (file === "mark.one" && state.backup) expect(row("backup").all().find((n) => n.props.class === "s")!.textContent).not.toBe(t("settings.backup_ok", { when: t.date(AT) }));
   });
   test.each(STATES)("%s: the two pages open with the same note, and never say 'not needed' without a backup that works", (_name, state, [github, file]) => {
     for (const [id, side, other, own, others] of [["github", "github", "files", github, file], ["backup", "files", "github", file, github]] as const) {
@@ -134,6 +161,60 @@ describe("the settings list", () => {
     expect([mark("github")!.textContent, mark("backup")!.textContent]).toEqual([ko("mark.one"), ko("mark.one")]);
     expect(groups(view)[0]!.textContent).toContain(ko("settings.backup_needed"));
     expect(view.detail.textContent).toContain(ko("choice.needed"));
+  });
+});
+
+describe("D185: the page says what is there now and what to do", () => {
+  const page = (extra: Record<string, unknown>, remote: unknown = OFF) => screen(both(remote, files(extra)), "backup");
+  const primary = (s: ReturnType<typeof page>) => s.on.all().filter((n) => n.props.class === "btn primary").map((n) => [n.textContent, n.props.href ?? "button"]);
+
+  test("the folder is gone: choose it again", () => {
+    const s = page({ there: "no-folder", lastBytes: null });
+    expect(s.on.text()).toContain(ko("choice.why.files.no-folder"));
+    expect(primary(s)).toEqual([[ko("backup.choose_again"), "#/settings/backup/folder"]]);
+    expect(s.row("backup").textContent).toContain(ko("settings.backup_gone"));
+  });
+  test("the file is gone: back up now", () => {
+    const s = page({ there: "no-file", lastBytes: null });
+    expect(s.on.text()).toContain(ko("choice.why.files.no-file"));
+    expect(primary(s)).toEqual([[ko("backup.now"), "button"]]);
+  });
+  test.each([["no-folder", "#/settings/backup/folder"], ["no-file", "backup"]] as const)("the band, %s: what to do is its first button", (there, act) => {
+    const band = alertsOf({ t: ko, ...both(OFF, files({ there })), now: NOW } as any)[0]!;
+    expect(band).toMatchObject({ kind: "gone", overdue: true, text: ko(`alert.${there}`) });
+    expect(band.actions[0]).toMatchObject(act === "backup" ? { key: "backup.now", run: act } : { key: "backup.choose_again", href: act });
+    expect(alertsOf({ t: ko, ...both(ON, files({ there })), now: NOW } as any)[0]).toMatchObject({ kind: "gone", overdue: false });
+  });
+  test("an unplugged disk: done, and the page and the list say that it is unplugged", () => {
+    const s = page({ there: "away", lastBytes: null });
+    expect(s.on.text()).toContain(ko("backup.unplugged"));
+    expect(s.row("backup").textContent).toContain("디스크를 뽑아 둔 상태");
+    const changed = page({ there: "away", changed: true });
+    expect(changed.on.text()).toContain(ko("choice.why.files.away"));
+    expect(changed.on.text()).not.toContain(ko("backup.unplugged"));
+  });
+  test("a cloud place: done, and keyref says that it does not know whether the file was sent", () => {
+    const s = page({ sameDisk: true, cloud: true, cloudPlace: true });
+    expect(s.on.text()).toContain(ko("backup.cloud_unknown"));
+    expect(s.on.text()).toContain("올라갔는지");
+  });
+  test("a folder that is only named like a cloud: the same disk, and why it does not count", () => {
+    const s = page({ sameDisk: true, cloud: true });
+    expect(s.on.text()).toContain(ko("backup.same_disk"));
+    expect(s.on.text()).toContain(ko("backup.cloud_guess"));
+    expect(s.on.text()).not.toContain(ko("backup.cloud_unknown"));
+  });
+  test("only a backup that counts wears the green badge", () => {
+    const green = (extra: Record<string, unknown>) => page(extra).on.all().some((n) => n.tag === "span" && n.props.class === "badge ok" && n.textContent === ko("backup.ok"));
+    expect([green({}), green({ there: "away" })]).toEqual([true, true]);
+    for (const extra of [{ there: "no-file" }, { there: "no-folder" }, { there: "unseen" }, { there: "away", changed: true }, { late: true }, { sameDisk: true }, { lastError: "no-space" }]) expect([extra, green(extra)]).toEqual([extra, false]);
+  });
+  test("the open page follows when the folder is deleted", () => {
+    const s = page({});
+    (s.model as any).backup = files({ there: "no-folder", lastBytes: null });
+    s.view.update();
+    expect(s.mark("backup")!.textContent).toBe(ko("mark.one"));
+    expect(s.on.text()).toContain(ko("choice.why.files.no-folder"));
   });
 });
 

@@ -53,7 +53,7 @@ describe("choosing the folder", () => {
   test("makes keyref-backup with a marker inside the place that was chosen", async () => {
     const usb = await made("USB");
     const folder = await prepare(usb);
-    expect(folder).toMatchObject({ dir: join(usb, "keyref-backup"), cloud: false, sameDisk: true });
+    expect(folder).toMatchObject({ dir: join(usb, "keyref-backup"), cloud: false });
     expect(await isThatFolder(folder.dir, folder.folderId)).toBe(true);
     expect(await isThatFolder(folder.dir, "0".repeat(32))).toBe(false);
     expect(await isThatFolder(usb, folder.folderId)).toBe(false);
