@@ -159,11 +159,17 @@
   margin: 0 0.25rem 0.15rem 0;
 }
 
-.keys-table th.k-name { width: 27%; }
-.keys-table th.k-ref { width: 19%; }
+.keys-table th.k-name { width: 33%; }
+.keys-table th.k-ref { width: 14%; }
 .keys-table th.k-env { width: 15%; }
 .keys-table th.k-projects { width: 10%; }
-.keys-table th.k-when { width: 15%; }
+.keys-table th.k-when { width: 14%; }
+
+/* "Copy stand-in key" and a date with its month in letters are longer */
+:lang(en) .keys-table th.k-name { width: 29%; }
+:lang(en) .keys-table th.k-ref { width: 19%; }
+:lang(en) .keys-table th.k-env { width: 14%; }
+:lang(en) .keys-table th.k-when { width: 15%; }
 
 .copy-ref {
   min-height: 1.75rem;
@@ -194,10 +200,14 @@ mark {
     display: none;
   }
 
-  .keys-table th.k-name { width: 30%; }
-  .keys-table th.k-ref { width: 23%; }
+  .keys-table th.k-name { width: 37%; }
+  .keys-table th.k-ref { width: 16%; }
   .keys-table th.k-projects { width: 12%; }
-  .keys-table th.k-when { width: 18%; }
+  .keys-table th.k-when { width: 17%; }
+
+  :lang(en) .keys-table th.k-name { width: 30%; }
+  :lang(en) .keys-table th.k-ref { width: 23%; }
+  :lang(en) .keys-table th.k-when { width: 18%; }
 }
 
 @container keys-table (max-width: 559px) {
@@ -205,7 +215,10 @@ mark {
     display: none;
   }
 
-  .keys-table th.k-when { width: 21%; }
+  .keys-table th.k-ref { width: 18%; }
+  :lang(en) .keys-table th.k-ref { width: 25%; }
+  .keys-table th.k-when,
+  :lang(en) .keys-table th.k-when { width: 21%; }
 }
 
 @container keys-table (max-width: 439px) {

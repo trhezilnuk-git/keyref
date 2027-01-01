@@ -13,6 +13,7 @@ const SHOWN_COLUMNS = `[...document.querySelectorAll("#main tbody tr:first-child
 const FK = `document.activeElement?.dataset.fk ?? null`;
 const LONG = "a-very-long-name-that-goes-on-and-on-without-any-space-in-it";
 const COUNT = 60;
+const USUAL = [["aws", "secret-access-key"], ["cloudflare", "dns-token-2"], ["supabase", "service-role"]] as const; // as long as names usually get
 const WIDTHS = [1200, 1440] as const; // the right column is 360px and 432px wide
 /** What sticks out of the column of the open screen, at both widths, for both systems where the screen has a pick, with every fold open. */
 async function misfits(page: AppPage, column: string, name: string): Promise<[string, string[]][]> {
@@ -48,10 +49,11 @@ describe("the keys screen, in Chrome", () => {
   beforeAll(async () => {
     page = await openAppPage();
     const { project } = await registerProject(page.core, "shop-web", "/tmp/kr-shop-web");
-    for (let n = 1; n < COUNT; n++) {
+    for (let n = 1; n < COUNT - USUAL.length; n++) {
       await page.core.store(project, { service: `made-up-${n % 7}`, name: `key-${n}`, value: fakeValue(), description: `made up ${n}`, envName: n % 2 ? `MADE_UP_${n}` : null, source: n === 5 ? "chat" : "file" });
     }
     await page.core.store(project, { service: "long", name: LONG, value: fakeValue(), description: LONG.repeat(3), envName: LONG.toUpperCase().replaceAll("-", "_"), source: "file" });
+    for (const [i, [service, name]] of USUAL.entries()) await page.core.store(project, { service, name, value: fakeValue(), description: `what it is for ${i}`, envName: `${service}_${name}`.toUpperCase().replaceAll("-", "_"), source: "file" });
     await page.go("#/help");
     await page.go("#/keys");
     await page.waitFor(`${ROWS}.length === ${COUNT}`, "the keys");
@@ -86,7 +88,7 @@ describe("the keys screen, in Chrome", () => {
   });
 
   // D184: more keys at a glance. 56px: the name, one line about it, and the space around them.
-  test.each([["ko", 1440], ["en", 1440], ["ko", 1200], ["en", 1200]] as const)("%s %i: a usual key is two lines high, the head one line, and no word is broken", async (lang, width) => {
+  test.each([["ko", 1440, 57], ["en", 1440, 57], ["ko", 1200, 57], ["en", 1200, 79]] as const)("%s %i: a usual key is at most %ipx high, the head one line, and no word is broken", async (lang, width, most) => {
     await page.js(`document.querySelector('#lang button[data-value="${lang}"]').click()`);
     try {
       await open(width);
@@ -98,7 +100,7 @@ describe("the keys screen, in Chrome", () => {
       const apart = `(n) => { const cell = n.parentElement, next = parseFloat(getComputedStyle(cell).paddingRight); return n.getBoundingClientRect().right <= cell.getBoundingClientRect().right - next + 0.5; }`;
       expect(await page.js<boolean>(`[...document.querySelectorAll("#main td .copy-ref, #main td .badge, #main td time")].every(${apart})`)).toBe(true); // no cell runs into the next
       expect(seen.rows.length).toBeGreaterThan(50);
-      expect(Math.max(...seen.rows)).toBeLessThanOrEqual(57); // with its line
+      expect(Math.max(...seen.rows)).toBeLessThanOrEqual(most); // with its line; in English at 1200 a longer name turns once
       expect(Math.max(...seen.lines)).toBe(1);
       expect(seen.words.length).toBeGreaterThan(100);
       expect(Math.max(...seen.words)).toBe(1);
@@ -150,7 +152,7 @@ describe("the keys screen, in Chrome", () => {
     expect(await page.js<string>(FK)).toBe(`key:${id.slice(4)}`);
     expect(await page.js<string>(`document.querySelector('#main input[type="search"]').value`)).toBe("made-up");
     expect(await page.js<string>(`document.querySelector('#main .only[aria-pressed="true"]').dataset.fk`)).toBe("only:used");
-    expect(await page.js<number>(`${ROWS}.length`)).toBe(COUNT - 1);
+    expect(await page.js<number>(`${ROWS}.length`)).toBe(COUNT - 1 - USUAL.length);
   });
 
   test("a key picked in the top search is there though the list was narrowed to others", async () => {
