@@ -55,7 +55,10 @@ describe("which band", () => {
 });
 
 test("the chip: only here, sending stopped, saving stopped, or the sync state as before", () => {
-  expect(chipOf({ t: ko, remote: { mode: "off" }, backup: backup(FOLDER) })).toEqual({ text: ko("chip.off"), kind: "off", href: "#/settings/github" });
+  expect(chipOf({ t: ko, remote: { mode: "off" }, backup: backup(null) })).toEqual({ text: ko("chip.off"), kind: "off", href: "#/settings/github" });
+  // D180: a file backup that works is not "only on this computer"; one on the same disk is
+  expect(chipOf({ t: ko, remote: { mode: "off" }, backup: backup(FOLDER) })).toEqual({ text: ko("chip.files"), kind: "synced", href: "#/settings/backup" });
+  expect(chipOf({ t: ko, remote: { mode: "off" }, backup: backup({ ...FOLDER, sameDisk: true }) })?.text).toBe(ko("chip.off"));
   expect(chipOf({ t: ko, remote: stopped("public"), backup: null })?.text).toBe(ko("chip.stopped"));
   expect(chipOf({ t: ko, remote: { mode: "off" }, backup: backup(null, true) })).toMatchObject({ text: ko("chip.undo"), kind: "problem", href: "#/settings/restore" });
   expect(chipOf({ t: ko, remote: ON, backup: backup(null) })).toBeNull();

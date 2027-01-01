@@ -180,6 +180,8 @@ Windows 10 (1809 or newer) and 11, 64-bit. A CI job runs the install, the first 
 
 No tool and no command backs up, recovers or changes the repository address. The person does it on the screen with their password. You explain and check.
 
+**One of the two is enough.** Settings, Backup shows a mark on each row: **Required · one of two** (필수 · 둘 중 하나), **Done** (완료) or **Not needed** (안 해도 됨). File backup is **Done** after a backup that worked, on another disk than the computer's or in a cloud folder, with no error now. GitHub backup is **Done** when uploading is on and something was uploaded. A backup on the same disk does not count.
+
 **File backup.** Settings, File backup. The person picks a USB drive or an external disk. keyref makes a `keyref-backup` folder there with `keyref-backup-….krbak` files.
 
 - It runs one minute after a key changes, while keyref is unlocked, and keeps the newest 5 files of this computer.
@@ -188,7 +190,7 @@ No tool and no command backs up, recovers or changes the repository address. The
 - A cloud folder (iCloud Drive, Dropbox, OneDrive, Google Drive) needs an extra tick on the screen. A folder on the same disk does not survive a broken disk.
 - A missing drive is never replaced by a new folder. The person plugs in the drive, and keyref backs up again by itself. After 7 days without a backup the screen says so (`N일째 백업하지 못했습니다`).
 
-**GitHub backup (optional).** Settings, GitHub backup, or the address box in the first setup. It needs a new, private repository in the person's own account that nobody else uses. The keyref repository (https://github.com/trhezilnuk-git/keyref), where the code comes from, is public and the wrong one. Keys and backup files never go into a public repository. The person signs in with `gh auth login --web` (Return for its questions, then they copy the one-time code from the terminal into the browser that opens; never ask for that code), copies the address of the new repository from the browser, puts it in, presses **Check address**, answers "is this your account?" themselves, types their password and presses **Send to this repository**. In the first setup there is no password yet: they press **Make a new vault** instead.
+**GitHub backup (not needed when File backup is Done).** Settings, GitHub backup, or the address box in the first setup. It needs a new, private repository in the person's own account that nobody else uses. The keyref repository (https://github.com/trhezilnuk-git/keyref), where the code comes from, is public and the wrong one. Keys and backup files never go into a public repository. The person signs in with `gh auth login --web` (Return for its questions, then they copy the one-time code from the terminal into the browser that opens; never ask for that code), copies the address of the new repository from the browser, puts it in, presses **Check address**, answers "is this your account?" themselves, types their password and presses **Send to this repository**. In the first setup there is no password yet: they press **Make a new vault** instead.
 
 keyref checks before every upload. If a check fails, it uploads nothing and keeps saving on this computer. The top of the screen shows "Upload stopped" (올리기 멈춤), and Settings, GitHub backup shows the reason. A repository that becomes public is noticed at the next upload, when the person presses the sync label at the top, and otherwise about every 10 minutes. After the fix, **Check again** goes on at once. Offline is not a stop: the notice stays away and the upload goes on later.
 

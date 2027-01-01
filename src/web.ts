@@ -9,6 +9,7 @@ import shellJs from "../ui/shell.js" with { type: "text" };
 import appJs from "../ui/app.js" with { type: "text" };
 import bootJs from "../ui/boot.js" with { type: "text" };
 import alertsJs from "../ui/alerts.js" with { type: "text" };
+import backupChoiceJs from "../ui/backup-choice.js" with { type: "text" };
 import backupViewJs from "../ui/backup-view.js" with { type: "text" };
 import remoteJs from "../ui/remote.js" with { type: "text" };
 import restoreViewJs from "../ui/restore-view.js" with { type: "text" };
@@ -94,6 +95,7 @@ const STATIC_FILES: ReadonlyMap<string, { body: string; type: string; csp?: stri
   ["/assets/text-en.js", { body: textEnJs, type: "text/javascript; charset=utf-8" }],
   ["/assets/search.js", { body: searchJs, type: "text/javascript; charset=utf-8" }],
   ["/assets/alerts.js", { body: alertsJs, type: "text/javascript; charset=utf-8" }],
+  ["/assets/backup-choice.js", { body: backupChoiceJs, type: "text/javascript; charset=utf-8" }],
   ["/assets/backup-view.js", { body: backupViewJs, type: "text/javascript; charset=utf-8" }],
   ["/assets/remote.js", { body: remoteJs, type: "text/javascript; charset=utf-8" }],
   ["/assets/restore-view.js", { body: restoreViewJs, type: "text/javascript; charset=utf-8" }],

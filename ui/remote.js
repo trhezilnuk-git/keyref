@@ -3,6 +3,7 @@
 // refusal the reason and what to do. Nothing is sent to a repository before the person said yes.
 // The ?query of this file goes to its helper, so a test that loads the view as a module gets a module helper.
 const { buildPanel, withCode } = await import(`./shell.js${new URL(import.meta.url).search}`);
+const { backupChoice, choiceNote } = await import(`./backup-choice.js${new URL(import.meta.url).search}`);
 
 // These say the same to a person: keyref could not ask GitHub.
 const CANNOT_CHECK = ["no-gh", "signed-out", "offline", "no-access", "bad-answer", "git-blocked"];
@@ -187,6 +188,7 @@ export function buildRemoteSettings(deps) {
   const back = () => go("#/settings/github");
   const slot = el("div", {});
   const remote = () => deps.model.remote ?? null;
+  const choice = () => backupChoice(deps.model);
   const panel = (opts) => buildPanel({ el, t, field, accountName, nextFieldId, messageOf, saveBlocked, ...opts, onError: (err) => err === HOLD || dropSessionOn(err) || opts.onError?.(err) === true });
   const done = (status, text) => {
     setRemote(status);
@@ -277,10 +279,13 @@ export function buildRemoteSettings(deps) {
 
   // ---- off ----
   function offPanel() {
-    const folder = deps.model.backup?.folder ?? null;
-    const files = folder
-      ? el("div", { class: "notice" }, el("strong", {}, t("remote.off_files_on")), el("p", {}, t("remote.off_files_on_body", { folder: folder.dir })))
-      : el("div", { class: "notice warn" }, el("strong", {}, t("remote.off_files_off")), el("p", {}, t("remote.off_files_off_body")));
+    const other = choice().files;
+    const box = (cls, title, body) => el("div", { class: cls }, el("strong", {}, title), el("p", {}, body));
+    const files = other === "done"
+      ? box("notice", t("remote.off_files_on"), t("remote.off_files_on_body", { folder: deps.model.backup.folder.dir }))
+      : other === "off"
+        ? box("notice warn", t("remote.off_files_off"), t("remote.off_files_off_body"))
+        : box("notice warn", t(other === "unread" ? "backup.unread" : "remote.off_files_weak"), t("remote.off_files_weak_body"));
     return panel({
       title: t("remote.off_title"),
       intro: [el("p", {}, t("remote.off_lede")), files],
@@ -381,26 +386,27 @@ export function buildRemoteSettings(deps) {
       el("dl", { class: "facts" }, el("dt", {}, t("remote.status")), el("dd", {}, el("span", { class: "badge" }, t("remote.off")))),
       el("p", { class: "lede" }, t("remote.off_note")),
       guide("setup.github"),
-      el("div", { class: "actions" }, el("a", { class: "btn primary", href: "#/settings/github/change" }, t("remote.turn_on"))),
+      el("div", { class: "actions" }, el("a", { class: choice().files === "done" ? "btn" : "btn primary", href: "#/settings/github/change" }, t("remote.turn_on"))),
     ].filter(Boolean);
   }
 
+  const state = () => JSON.stringify([remote(), choice()]);
   let shown = "";
   function draw(said = null) {
     const status = remote();
-    shown = JSON.stringify(status);
+    shown = state();
     const title = el("h2", {}, t("remote.title"));
     if (status === null) return slot.replaceChildren(title, el("p", { class: "error" }, t("remote.unread")));
     if (form === "change") return slot.replaceChildren(changePanel());
     if (form === "off" && status.mode !== "off") return slot.replaceChildren(offPanel());
     const kept = document.activeElement?.dataset?.fk;
-    slot.replaceChildren(title, ...(status.mode === "off" ? offNodes() : status.reason === "ask" ? askNodes(status) : statusNodes(status)));
+    slot.replaceChildren(title, choiceNote({ el, t, choice: choice(), side: "github" }), ...(status.mode === "off" ? offNodes() : status.reason === "ask" ? askNodes(status) : statusNodes(status)));
     if (said !== null) for (const line of slot.querySelectorAll(".hint")) if (line.getAttribute?.("role") === "status") line.textContent = said;
     if (kept) slot.querySelector(`[data-fk="${kept}"]`)?.focus();
   }
   // A panel holds an address or a password: it stays, whatever the poll brings.
   const update = () => {
-    if (slot.querySelector("form.panel") || JSON.stringify(remote()) === shown) return;
+    if (slot.querySelector("form.panel") || state() === shown) return;
     draw();
   };
   draw();

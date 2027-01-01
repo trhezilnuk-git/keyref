@@ -406,7 +406,7 @@ const setRemote = (remote) => {
 const readBackup = async () => takeBackups({ backup: await readState("/web/backup") });
 
 function drawBackupBand() {
-  const alerts = alertsOf({ t, remote: model.remote, backup: model.backup, now: Date.now() });
+  const alerts = alertsOf({ t, ...model, now: Date.now() });
   const kept = document.activeElement?.closest?.("#backup-band") ? document.activeElement.dataset.fk : null;
   backupBand.replaceChildren(...buildAlertBands({ el, t, alerts, run: runAlert }));
   backupBand.hidden = alerts.length === 0;
@@ -583,7 +583,7 @@ function drawSync() {
     syncGuide.hidden = true;
     return;
   }
-  const own = chipOf({ t, remote: model.remote, backup: model.backup });
+  const own = chipOf({ t, ...model });
   if (own) {
     syncGuide.hidden = true;
     syncChip.className = `chip ${own.kind}`;
@@ -884,7 +884,7 @@ async function boot() {
     if (view?.node.classList.contains("help")) redrawView?.(); // the guide link carries the theme
   });
   syncChip.addEventListener("click", async () => {
-    const own = chipOf({ t, remote: model.remote, backup: model.backup });
+    const own = chipOf({ t, ...model });
     if (own) return goTo(own.href);
     try {
       model = { ...model, sync: await api("POST", "/web/sync", {}) };

@@ -14,8 +14,8 @@ const PLACES = [{ name: "KEYS", path: "/Volumes/KEYS", freeBytes: 14e9 }, { name
 const status = (folder: unknown = FOLDER, places: unknown = PLACES) => ({ folder, places, restorePending: false, recovered: null });
 const PASSWORD_BOX = ko("common.password_check");
 
-function open(backup: unknown, form: string | null = null, answers: Record<string, Answer> = {}, remote: unknown = { mode: "off" }) {
-  const s = screenDeps(answers, { remote, backup });
+function open(backup: unknown, form: string | null = null, answers: Record<string, Answer> = {}, remote: unknown = { mode: "off" }, sync: unknown = null) {
+  const s = screenDeps(answers, { remote, backup, sync });
   const view = buildBackupSettings({ ...s.deps, form }) as { node: FakeElement; update(): void };
   return { ...s, view, on: reader(view.node, s.fields) };
 }
@@ -140,5 +140,5 @@ test("off: warns when nothing else is a backup, sends the password", async () =>
   s.on.input(PASSWORD_BOX).value = "pw";
   await s.on.submit();
   expect(s.calls[0]).toEqual({ method: "POST", path: "/web/backup/folder/off", body: { password: "pw" } });
-  expect(open(status(), "off", {}, { mode: "on" }).on.text()).not.toContain(ko("backup.off_none"));
+  expect(open(status(), "off", {}, { mode: "on" }, { problem: null, lastSeenRemote: "a".repeat(40) }).on.text()).not.toContain(ko("backup.off_none"));
 });
