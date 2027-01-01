@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { createHash, randomBytes } from "node:crypto";
 import * as fsp from "node:fs/promises";
 import { join } from "node:path";
-import { BackupFailure, MAX_BACKUP_BYTES, openBackupFile, openNew, writeBackupFile } from "../src/backup-file";
+import { BackupFailure, dropSealed, MAX_BACKUP_BYTES, openBackupFile, openNew, putOnDisk, sealBackup, writeBackupFile, type Sealed } from "../src/backup-file";
 import { deriveBackupKey, deriveKeys, generateInitialKey, type Keys } from "../src/crypto";
 import { createLocalGit, type GitRunner } from "../src/git-tools";
 import { fakeValue, makeWorld, REF_A, REF_B, type Device, type World } from "./helpers/sync-world";
@@ -162,6 +162,35 @@ describe("TC-108 a write that cannot be done leaves nothing behind", () => {
     const keys = { id: dev.keys.id, vaultId: dev.keys.vaultId, get record() { return ++reads > 2 ? randomBytes(32) : dev.keys.record; } };
     expect(await reasonOf(writeBackupFile({ git, home: dev.home, vaultDir: dev.dir, keys, head, at: AT, target: file }))).toBe("verify-failed");
     expect(await Bun.file(file).exists()).toBe(false);
+  });
+  const sealed = (): Promise<Sealed> => sealBackup({ git, home: dev.home, vaultDir: dev.dir, keys: dev.keys, head, at: AT });
+  test("what arrives on the disk is not what was sealed: no file, and no half of one", async () => {
+    const one = await sealed();
+    const bytes = await fsp.readFile(one.bundle);
+    bytes[bytes.length - 1]! ^= 1;
+    await fsp.writeFile(one.bundle, bytes);
+    expect(await reasonOf(putOnDisk(one, file))).toBe("verify-failed");
+    await dropSealed(one);
+    expect((await fsp.readdir(world.root)).filter((n) => n.startsWith("one.krbak"))).toEqual([]);
+    expect(await temps()).toEqual([]);
+  });
+  test("given up before it was whole: nothing on the disk, however late it goes on", async () => {
+    const one = await sealed();
+    const stop = new AbortController();
+    stop.abort();
+    expect(await reasonOf(putOnDisk(one, file, stop.signal))).toBe("write-failed");
+    await dropSealed(one);
+    expect((await fsp.readdir(world.root)).filter((n) => n.startsWith("one.krbak"))).toEqual([]);
+  });
+  test("what is sealed needs no key any more, and another backup of this app leaves it alone", async () => {
+    const keys = { ...dev.keys, record: Buffer.from(dev.keys.record), id: Buffer.from(dev.keys.id) };
+    const one = await sealBackup({ git, home: dev.home, vaultDir: dev.dir, keys, head, at: AT });
+    for (const key of [keys.record, keys.id]) key.fill(0); // the computer was locked
+    await write({ target: join(world.root, "two.krbak") });
+    await putOnDisk(one, file);
+    await dropSealed(one);
+    expect((await read()).header.head).toBe(head);
+    expect(await temps()).toEqual([]);
   });
   test("a link or a file where the temporary file goes is not followed and not overwritten", async () => {
     const [victim, link] = [join(world.root, "victim"), join(world.root, "x.part")];

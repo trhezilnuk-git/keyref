@@ -5,6 +5,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createBackup, type BackupDeps } from "../../src/backup";
+import { putOnDisk } from "../../src/backup-file";
 import type { Place } from "../../src/backup-folder";
 import { createLook, sharesDrive, type DeviceOf } from "../../src/backup-place";
 import { createCore, noSync, type Core } from "../../src/core";
@@ -45,7 +46,7 @@ export type ComputerOptions = {
   start?: number;
 };
 // disks.deviceOf: which disk a path is on, for a test that needs two; bus: how diskutil says the second one is connected; the others stand in for a disk that does not answer.
-export type Disks = { deviceOf?: DeviceOf; look?: BackupDeps["look"]; bus?: string; sharesDrive?: BackupDeps["sharesDrive"]; places?: BackupDeps["places"] };
+export type Disks = { deviceOf?: DeviceOf; look?: BackupDeps["look"]; bus?: string; sharesDrive?: BackupDeps["sharesDrive"]; places?: BackupDeps["places"]; put?: BackupDeps["put"] };
 export type BackupWorld = { root: string; places: Place[]; disks: Disks; computer(name: string, opts?: ComputerOptions): Promise<Computer>; dispose(): Promise<void> };
 
 export const ref = (name: string): string => `keyref://svc/${name}?mcp=keyref`;
@@ -124,6 +125,7 @@ export async function makeBackupWorld(fx: Fixture): Promise<BackupWorld> {
       userHome,
       look: (folder) => (disks.look ?? createLook({ home, userHome, env: {}, ...(disks.deviceOf ? { deviceOf: disks.deviceOf } : {}) }))(folder),
       places: () => (disks.places ?? shared.places)(),
+      put: (...given) => (disks.put ?? putOnDisk)(...given),
       sharesDrive: (dir) =>
         disks.sharesDrive?.(dir) ??
         sharesDrive({
