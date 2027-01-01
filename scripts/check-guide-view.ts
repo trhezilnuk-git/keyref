@@ -4,6 +4,7 @@
 // Each time it measures that the page itself did not roll on a wide screen, that the top bar and
 // the bottom bar are on screen, that the chosen card is on screen and that the first line of its description is in view.
 // On the 1440 sets it also sweeps the top bar from 700 to 900 wide (step 20): the language and theme buttons stay on one row.
+// It presses the Mac / Windows buttons (checkOs).
 // It also checks the start's "follow the first install" button (opens the second card when the first is open, else the first) and the bottom bar's previous / next. Only the Chromes this script starts are ended, by their handles.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -192,6 +193,53 @@ async function checkFollow(cdp: Cdp, lang: string, wide: boolean): Promise<strin
   }
   return [];
 }
+// Runs in the page: what the Mac / Windows buttons (D181) and the two sides show now, over every card of the language.
+const OS_STATE = `(l) => {
+  const cards = [...document.querySelectorAll('.item[lang="' + l + '"]')].filter((a) => a.querySelector("[data-os]"));
+  const open = cards.find((a) => a.querySelector(".os-pick").offsetWidth > 0);
+  const shows = (e) => getComputedStyle(e).display !== "none";
+  return { cards: cards.length, pressed: [...new Set(cards.map((a) => [...a.querySelectorAll('.os-pick [aria-pressed="true"]')].map((b) => b.dataset.v).join()))],
+    shown: [...new Set(cards.flatMap((a) => [...a.querySelectorAll("[data-os]")]).filter(shows).map((e) => e.dataset.os))].sort(),
+    named: open ? getComputedStyle(open.querySelector("[data-os]"), "::before").content : "", said: open ? open.querySelector(".os-other").textContent : "",
+    buttons: open ? [...open.querySelectorAll(".os-pick button")].map((b) => b.textContent) : [], wide: document.scrollingElement.scrollWidth > innerWidth };
+}`;
+type OsState = { cards: number; pressed: string[]; shown: string[]; named: string; said: string; buttons: string[]; wide: boolean };
+// This computer's system comes first; one pick changes every card, stays after a reload, and an address on the other side opens that side.
+// In print both sides show with their names and no buttons. The pick of the address (?os=) is read the same way as the one in the browser.
+async function checkOs(cdp: Cdp, lang: string): Promise<string[]> {
+  const out: string[] = [];
+  const end = lang === "en" ? "-en" : "";
+  const [own, other] = process.platform === "win32" ? ["windows", "mac"] : ["mac", "windows"];
+  const expectSide = async (when: string, os: string): Promise<OsState> => {
+    await Bun.sleep(SETTLE_MS);
+    const st = await cdp.run<OsState>(OS_STATE, lang);
+    const right = st.cards > 5 && st.pressed.join() === os && st.shown.join() === os && st.named === "none" && !st.wide && st.buttons.length === 2 && (st.said !== "") === (os !== own);
+    if (!right) out.push(`os ${when}: wanted ${os}, got ${JSON.stringify(st)}`);
+    return st;
+  };
+  const press = async (os: string): Promise<void> => {
+    // by the keyboard: the button takes the focus and Enter
+    await cdp.run(`(os) => [...document.querySelectorAll('.os-pick [data-v="' + os + '"]')].find((b) => b.offsetWidth > 0).focus()`, os);
+    for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
+  };
+  await load(cdp, lang, `remove-steps${end}`);
+  await expectSide("at first", own);
+  await press(other);
+  await expectSide("after a pick", other);
+  await load(cdp, lang, `install-run${end}`);
+  await expectSide("in a new page", other);
+  await cdp.send("Emulation.setEmulatedMedia", { media: "print" });
+  const paper = await cdp.run<OsState>(OS_STATE, lang);
+  if (paper.shown.join() !== "mac,windows" || paper.buttons.length) out.push(`os in print: ${JSON.stringify(paper)}`);
+  const names = await cdp.run<string[]>(`() => [...new Set([...document.querySelectorAll("div[data-os]")].map((e) => e.dataset.os + getComputedStyle(e, "::before").content))].sort()`);
+  if (names.join() !== 'mac"Mac",windows"Windows"') out.push(`os names in print: ${names.join()}`);
+  await cdp.send("Emulation.setEmulatedMedia", { media: "" });
+  await press(own);
+  await expectSide("back to this computer", own);
+  await load(cdp, lang, `install-windows${end}`);
+  await expectSide("at the address of the Windows side", "windows");
+  return out;
+}
 // One size and one language. Its own Chrome, so the four sets run at the same time.
 // Runs in the page: the language and theme groups are one row each and side by side; on a wide bar the bar is one row.
 const BAR = `(oneRow, segMax, SEARCH_MIN_PX) => {
@@ -230,6 +278,7 @@ async function checkSet(width: number, height: number, lang: string, only: strin
     }
     checks++;
     problems.push(...(await checkFollow(cdp, lang, wide)).map((p) => `${tag} ${p}`));
+    problems.push(...(await checkOs(cdp, lang)).map((p) => `${tag} ${p}`));
     const ids = (await cdp.run<string[]>(`(l) => [...document.querySelectorAll('main > section > [lang="' + l + '"] .entry')].map((li) => li.id)`, lang))
       .filter((id) => only === undefined || id === only || id === `${only}-en`);
     for (const [i, id] of ids.entries()) {

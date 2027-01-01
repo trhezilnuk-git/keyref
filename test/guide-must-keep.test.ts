@@ -32,6 +32,9 @@ const MUST: [string, string, string[], string[]][] = [
   ["no secret in the chat", "use-add", ["키 값을 채팅에 붙여 넣지 않습니다"], ["Do not paste a key value into a chat"]],
   ["no password while an AI drives the browser", "use-approve", ["AI가 브라우저를 조작하고 있을 때는 비밀번호를 입력하지 않습니다"], ["Do not type your password while an AI is controlling your browser"]],
   ["both lost: nothing to do", "r-key", ["비밀번호까지 잃으면 되살릴 방법이 없습니다"], ["If you lose the password too, there is no way back"]],
+  ["what goes on by itself once the drive or the internet is back", "sync-problem", ["꽂으면 저절로 다시 백업", "저절로 이어집니다"], ["backs up again by itself", "goes on by itself"]],
+  ["whose computer to look at when the settings changed", "trouble-gitconfig", ["이 컴퓨터에 모르는 프로그램"], ["check this computer for programs"]],
+  ["one of the two backups is enough", "backup-file", ["둘 중 하나", "GitHub 백업이 완료면 안 해도 됩니다"], ["one of the two", "not needed when GitHub backup is Done"]],
   // the app's screens name this card by its title (docs of the backup design)
   ["the git settings of the vault folder", "trouble-gitconfig", ["금고 폴더의 git 설정 되돌리기"], ["git settings"]],
 ];
@@ -96,7 +99,7 @@ describe("the guide says what the screen says", () => {
   test("every word of the chip and the first words of every band are in the card about notices", () => {
     for (const [end, t] of LANGS) {
       for (const key of ["chip.stopped", "chip.undo", "sync.pending", ...["offline", "auth", "public-repo", "rollback", "corrupt", "stuck"].map((p) => `sync.problem.${p}`)]) has(`sync-problem${end}`, t(key));
-      for (const key of ["alert.none", "alert.stopped", "alert.ask"]) has(`sync-problem${end}`, t(key, { why: "", account: "" }).split(". ")[0]!);
+      for (const key of ["alert.none", "alert.same_disk", "alert.stopped", "alert.ask"]) has(`sync-problem${end}`, t(key, { why: "", account: "" }).split(". ")[0]!);
       has(`sync-problem${end}`, t("alert.stale", { n: "○", why: "" }).trim().replace(/\.$/, ""));
       has(`sync-problem${end}`, t("alert.failed", { why: "" }).trim().replace(/\.$/, ""));
     }
@@ -134,7 +137,7 @@ describe("what the first followers had to guess", () => {
     }
     expect(source("init.ts")).toContain("이 폴더는 git 저장소가 아니라서 .gitignore를 건너뛰었습니다");
     expect(card("use-init")).toContain("git을 쓰지 않는 폴더면 건너뛰었다고 알려 줍니다");
-    expect(card("use-init-en")).toContain("In a folder without git it is skipped, and Terminal says so");
+    expect(card("use-init-en")).toContain("In a folder without git it is skipped, and the command says so");
     expect(ai).toContain("`no key was given to this command`");
     expect(ai).not.toContain("says nothing");
   });

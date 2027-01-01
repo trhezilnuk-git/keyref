@@ -48,7 +48,7 @@ const holder = (lang: Lang, id: string): Item => {
 // The command boxes of a card, with <placeholders> and "quoted words" (a commit message) made equal across the languages.
 // Lines to say to the AI and the block to paste for it are in the reader's language, not commands, so they are left out.
 const commands = (html: string): string[] =>
-  [...html.matchAll(/<div class="cmd(?: danger)?"><div class="cmd-bar"><span>([^<]*)<\/span>[\s\S]*?<pre><code>([\s\S]*?)<\/code>/g)]
+  [...html.matchAll(/<div class="cmd(?: danger)?"><div class="cmd-bar"><span>([\s\S]*?)<\/span><button[\s\S]*?<pre><code>([\s\S]*?)<\/code>/g)]
     .filter((m) => !["AI에게 말하기", "Say to the AI", "CLAUDE.md나 AGENTS.md에 붙여 넣기", "Paste into CLAUDE.md or AGENTS.md"].includes(m[1]!))
     .map((m) => unescape(m[2]!).replace(/<[^<>\n]*>/g, "<>").replace(/"[^"\n]*"/g, '""'));
 const numbers = (html: string): string[] => [...html.matchAll(/<span class="entry-n">(\d+)<\/span>/g)].map((m) => m[1]!);
@@ -93,7 +93,8 @@ describe("topics and cards", () => {
     for (const lang of LANGS) {
       const run = item(lang, "install-run");
       expect(title(run)).toBe(names[lang]);
-      expect(commands(run.html)).toEqual(["cd ~/Downloads/keyref-main\nbash install.sh"]);
+      expect(commands(run.html)).toEqual(["cd ~/Downloads/keyref-main\nbash install.sh", "powershell -ExecutionPolicy Bypass -File install.ps1"]); // Mac, Windows
+      expect(run.html).toContain(`id="install-windows${lang === "en" ? "-en" : ""}"`); // the address of the card that was Windows' own
       for (const words of version[lang]) expect([lang, words, text(run.html).includes(words)]).toEqual([lang, words, true]);
       // the question and the last word are the ones install.sh prints
       expect(text(run.html)).toContain(said(`plan.ask.${lang}`));
