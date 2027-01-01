@@ -90,13 +90,16 @@ export function patient<T>(ask: (key: string) => Promise<T>): (key: string, limi
   };
 }
 
-const DRIVE_TIMEOUT_MS = 5000;
+export const DRIVE_TIMEOUT_MS = 5000;
 const plistSays = (plist: string, key: string, value: string): boolean => new RegExp(`<key>${key}</key>\\s*${value}`).test(plist);
 
-// Where each letter leads: a network drive "Z:=\\nas\backup", then a disk "D:=Disk #1, Partition #0", with words in the language of
-// Windows. Not Get-Partition: the storage commands may want an administrator. scripts/ci-disk-query.ts asks it as a user who is none.
-const LETTERS_QUERY =
-  "$ErrorActionPreference='Stop'; Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=4' | ForEach-Object { $_.DeviceID + '=' + $_.ProviderName }; Get-CimInstance Win32_LogicalDiskToPartition | ForEach-Object { $_.Dependent.DeviceID + '=' + $_.Antecedent.DeviceID }";
+const LETTER_RE = /^[A-Z]:$/;
+// Where a drive leads: a network drive "Z:=\\nas\backup"; else the disks of it and of the computer's own, "D:=Disk #1, Partition #0", with
+// words in the language of Windows. Only these two letters are asked about: a network drive that is gone takes long to say so. Not
+// Get-Partition: the storage commands may want an administrator. scripts/ci-disk-query.ts asks it as a user who is none.
+const lettersQuery = (drive: string, own: string): string =>
+  `$ErrorActionPreference='Stop'; if (([IO.DriveInfo]'${drive}').DriveType -eq 'Network') { '${drive}=' + (Get-CimInstance Win32_LogicalDisk -Filter 'DeviceID=''${drive}''').ProviderName } ` +
+  `else { foreach ($letter in '${drive}', '${own}') { Get-CimInstance -Query ('ASSOCIATORS OF {Win32_LogicalDisk.DeviceID=''' + $letter + '''} WHERE AssocClass=Win32_LogicalDiskToPartition') | ForEach-Object { $letter + '=' + $_.DeviceID } } }`;
 
 const ownName = (): string => hostname().split(".")[0]!;
 
@@ -112,13 +115,14 @@ export async function sharesDrive(opts: { dir: string; home: string; run?: RunTo
     const volumeOfDir = await deviceOf(dir);
     if (volumeOfDir === (await deviceOf(home))) return true;
     if (platform === "win32") {
-      const { code, stdout } = await run("powershell", ["-NoProfile", "-NonInteractive", "-Command", LETTERS_QUERY], powershellEnv());
-      const answersFor = (path: string): string[] =>
-        stdout.split(/\r?\n/).filter((line) => line.slice(0, 3).toUpperCase() === `${path.slice(0, 2).toUpperCase()}=`).map((line) => line.slice(3));
-      const host = answersFor(dir).map(hostOf).find((found) => found !== null);
-      if (host) return isThisComputer(host, [ownName()]); // it came first, so it counts also when the disks are refused
-      const disksOf = (path: string): (string | undefined)[] => answersFor(path).map((answer) => /\d+/.exec(answer)?.[0]);
-      const [one, other] = [disksOf(dir), disksOf(home)];
+      const [drive, own] = [dir, home].map((path) => path.slice(0, 2).toUpperCase()) as [string, string];
+      if (!LETTER_RE.test(drive) || !LETTER_RE.test(own)) return null;
+      const { code, stdout } = await run("powershell", ["-NoProfile", "-NonInteractive", "-Command", lettersQuery(drive, own)], powershellEnv());
+      const answersFor = (letter: string): string[] => stdout.split(/\r?\n/).filter((line) => line.slice(0, 3).toUpperCase() === `${letter}=`).map((line) => line.slice(3));
+      const host = answersFor(drive).map(hostOf).find((found) => found !== null);
+      if (host) return isThisComputer(host, [ownName()]);
+      const disksOf = (letter: string): (string | undefined)[] => answersFor(letter).map((answer) => /\d+/.exec(answer)?.[0]);
+      const [one, other] = [disksOf(drive), disksOf(own)];
       return code !== 0 || [...one, ...other].includes(undefined) || one.length === 0 || other.length === 0 ? null : one.some((disk) => other.includes(disk));
     }
     if (platform !== "darwin") return null;

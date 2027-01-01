@@ -183,6 +183,19 @@ describe("another volume of the same disk", () => {
     expect(calls.map((c) => c[0])).toEqual(["powershell"]);
     expect(calls[0]![1].at(-1)).toContain("Win32_LogicalDiskToPartition"); // Get-Partition may need an administrator
   });
+  test("Windows: only the two letters are asked about, so a network drive that is gone holds no answer about a USB disk", async () => {
+    const calls: [string, readonly string[]][] = [];
+    await onWindows({ stdout: LISTS.usb }, calls);
+    const query = calls[0]![1].at(-1)!;
+    expect([...new Set(query.match(/[A-Z]:/g))].sort()).toEqual(["C:", "D:"]);
+    for (const asked of query.split("Get-CimInstance ").slice(1)) expect(asked).toMatch(/^(Win32_LogicalDisk -Filter 'DeviceID='{2}D:'{3}|-Query \('ASSOCIATORS OF \{Win32_LogicalDisk\.DeviceID='{3} \+ \$letter)/);
+    expect(query).not.toContain('"');
+  });
+  test("Windows: a place without a letter is asked nothing and gets no answer", async () => {
+    const calls: unknown[] = [];
+    for (const dir of ["\\\\nas\\backup", "';:\\x"]) expect(await sharesDrive({ dir, home: "C:\\x", run: tool(calls, { stdout: LISTS.usb }), platform: "win32", deviceOf: async (path) => BigInt(path.charCodeAt(0)) })).toBeNull();
+    expect(calls).toEqual([]);
+  });
   test("Windows: an error, or a letter that is on no disk it knows, is no answer", async () => {
     expect([await onWindows({ code: 1, stdout: LISTS.usb }), await onWindows({ stdout: "" }), await onWindows({ stdout: "C:=Disk #0, Partition #2" })]).toEqual([null, null, null]);
   });

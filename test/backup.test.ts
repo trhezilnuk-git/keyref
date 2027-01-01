@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setDefaul
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import * as fsp from "node:fs/promises";
 import { join } from "node:path";
-import { openBackupFile } from "../src/backup-file";
+import { openBackupFile, putOnDisk } from "../src/backup-file";
 import { restorePendingPath, readBackup, type BackupFile } from "../src/state-files";
 import { makeBackupWorld, ref, type BackupWorld, type Computer } from "./helpers/backup-world";
 import { fakeValue, makeFixture, PASSWORD, type Fixture } from "./helpers/core-fixture";
@@ -465,6 +465,108 @@ describe("the state says what is there now", () => {
     await backedUp();
     world.disks.places = () => new Promise(() => {});
     expect(await a.backup.status()).toMatchObject({ folder: { there: "file" }, places: [] });
+  });
+});
+
+// A network drive that goes away in the middle of a write must not stop the saving of keys.
+describe("the disk stops while the backup is written", () => {
+  // The write waits at the gate; then it goes on as the real one.
+  const gate = (): { puts: string[]; open: () => void } => {
+    let open = (): void => {};
+    const closed = new Promise<void>((resolve) => (open = resolve));
+    const puts: string[] = [];
+    world.disks.put = async (sealed, target, signal) => {
+      puts.push(target);
+      await closed;
+      await putOnDisk(sealed, target, signal);
+    };
+    return { puts, open: () => open() };
+  };
+  const writing = async (puts: string[]): Promise<void> => {
+    for (let i = 0; i < 200 && puts.length === 0; i++) await Bun.sleep(5);
+  };
+  const late = (work: Promise<unknown>): Promise<unknown> => work.catch((err: unknown) => err);
+
+  test("keys are saved all the while, the backup gives up, and nothing half is left when the disk comes back", async () => {
+    await a.backup.setFolder(disk.path, false);
+    const { file } = await a.backup.now();
+    const { puts, open } = gate();
+    const failed = late(a.backup.now());
+    await writing(puts);
+    const from = Date.now();
+    await a.put(ref("a"), fakeValue());
+    expect(Date.now() - from).toBeLessThan(300); // before the backup gives up
+    expect(await failed).toMatchObject({ code: "unavailable", reason: "no-answer" });
+    expect(await state()).toMatchObject({ lastError: "no-answer", lastFile: file });
+    expect(await late(a.backup.now())).toMatchObject({ reason: "no-answer" });
+    expect(puts).toHaveLength(1); // no second write on top of the one that hangs
+    open();
+    await Bun.sleep(50);
+    expect(readdirSync(folder()).filter((n) => n.includes("krbak"))).toEqual([file]);
+    await minutes(12);
+    expect(files()).toHaveLength(2);
+    expect(await state()).toMatchObject({ lastError: null, pendingSince: null });
+    expect(readdirSync(a.home).filter((n) => n.startsWith(".backup-"))).toEqual([]);
+  });
+  test("a key that changes meanwhile is in the next backup", async () => {
+    await a.backup.setFolder(disk.path, false);
+    const { puts, open } = gate();
+    const first = a.backup.now();
+    await writing(puts);
+    await a.put(ref("meanwhile"), fakeValue());
+    await commit();
+    open();
+    await first;
+    expect((await a.backup.status()).folder).toMatchObject({ changed: true, lastError: null });
+    await minutes(2);
+    expect(files()).toHaveLength(2);
+    expect((await a.backup.status()).folder).toMatchObject({ changed: false });
+    expect((await check(join(folder(), files()[1]!))).header.head).toBe((await state()).lastHead!);
+  });
+  test("locked meanwhile: the file is whole and counts", async () => {
+    await a.backup.setFolder(disk.path, false);
+    const { puts, open } = gate();
+    const made = a.backup.now();
+    await writing(puts);
+    a.core.lock();
+    await a.core.enqueue(async () => {}, { vault: false }); // the keys are wiped now
+    open();
+    const { file } = await made;
+    await check(join(folder(), file));
+    expect(await state()).toMatchObject({ lastFile: file, lastError: null });
+  });
+  test("another folder, or none, chosen meanwhile: what was chosen stays, and the new folder gets its own backup", async () => {
+    await a.backup.setFolder(disk.path, false);
+    const { puts, open } = gate();
+    const made = a.backup.now();
+    await writing(puts);
+    const other = join(world.root, "other");
+    await fsp.mkdir(other);
+    await a.backup.setFolder(other, false);
+    open();
+    await made;
+    expect(await state()).toMatchObject({ dir: join(other, "keyref-backup"), lastFile: null, lastOkAt: null });
+    await minutes(2);
+    expect(readdirSync(join(other, "keyref-backup")).filter((n) => n.endsWith(".krbak"))).toHaveLength(1);
+    const again = gate();
+    const last = a.backup.now();
+    await writing(again.puts);
+    await a.backup.off();
+    again.open();
+    await last;
+    expect(await readBackup(a.home)).toBeNull();
+  });
+  test("two that were asked for at once are written one after the other", async () => {
+    await a.backup.setFolder(disk.path, false);
+    let [busy, most] = [0, 0];
+    world.disks.put = async (...given) => {
+      most = Math.max(most, ++busy);
+      await Bun.sleep(30);
+      await putOnDisk(...given);
+      busy--;
+    };
+    await Promise.all([a.backup.now(), a.backup.now(), minutes(2)]);
+    expect([most, files().length]).toEqual([1, 2]);
   });
 });
 

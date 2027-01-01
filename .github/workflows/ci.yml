@@ -59,7 +59,7 @@ jobs:
       # Makes a local user who is no administrator, asks as that user which disk a letter is on, and removes the user. The script
       # refuses to run unless GITHUB_ACTIONS=true and RUNNER_TEMP are set.
       - name: Ask about the disk as an ordinary user (Windows)
-        timeout-minutes: 1
+        timeout-minutes: 8 # the sum of the limits in the script; it takes some seconds when nothing hangs
         run: bun scripts/ci-disk-query.ts
 
   test:

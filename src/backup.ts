@@ -1,10 +1,11 @@
 // The file backup (design 5.8): the folder a person chose, a backup now, the backups the daemon makes by itself, and how many are
-// kept. A backup holds the vault as the last commit has it, sealed as it is; it is made in the write queue.
+// kept. A backup holds the vault as the last commit has it, sealed as it is. It is sealed in the write queue, into the data folder; all
+// that touches the disk of the backups happens outside the queue and with a limit, so a disk that stops holds no save.
 import * as fsp from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { BackupFailure, VAULT_REF, writeBackupFile, type BackupError } from "./backup-file";
+import { BackupFailure, dropSealed, putOnDisk, sealBackup, VAULT_REF } from "./backup-file";
 import { backupName, backupPrefix, externalDisks, findBackups, isThatFolder, ownerOf, prepareFolder, type Owner, type Place } from "./backup-folder";
 import { createLook, patient, sharesDrive, type Look, type LookedAt } from "./backup-place";
 import type { Core } from "./core";
@@ -21,10 +22,11 @@ const DRIVE_RETRY_MS = 60_000; // after a question about the disk that got no an
 const DRIVE_RETRY_MAX_MS = 60 * 60_000;
 const DRIVE_TRIES = 3; // without an answer: the disk cannot be checked, which the screen says (D187)
 const KEEP = 5;
-const CUT_WRITE_RE = /^\d{8}-\d{6}Z\.krbak\.[0-9a-f]{16}\.part$/; // what writeBackupFile leaves when the power goes
+const CUT_WRITE_RE = /^\d{8}-\d{6}Z\.krbak\.[0-9a-f]{16}\.part$/; // what putOnDisk leaves when the power goes
 
 const LATE_MS = 15 * 60_000; // a change that waits longer than this is not "backed up soon" any more
 const WAITS = { status: 2000, make: 30_000 }; // how long a disk may take to answer: the screen waits, a backup
+const SLOWEST_BYTES_PER_MS = 1000; // a write may take a second more for each megabyte
 
 // How it is now, not how it was after the last backup (D185). there, sameDisk, cloudPlace: src/backup-place.ts. lastBytes: null when
 // the last file is not there. diskChecked: sameDisk false is an answer and no guess. diskUncheckable: asked often enough, and no answer. changed: a key is not in the last backup. late: and that for too long, whatever the reason.
@@ -50,10 +52,12 @@ export type BackupDeps = {
   places(): Promise<readonly Place[]>;
   look?(folder: LookedAt): Promise<Look>;
   sharesDrive?(dir: string): Promise<boolean | null>;
+  put?: typeof putOnDisk;
   waits?: typeof WAITS;
   log(line: string): void; // codes only
 };
 
+const noAnswer = (): KeyrefError => new KeyrefError("unavailable", "the disk of the backup folder does not answer", { reason: "no-answer" });
 const codeOf = (err: unknown): string => (err instanceof KeyrefError ? (err.reason ?? err.code) : err instanceof BackupFailure ? err.why : "internal");
 
 export function createBackup(deps: BackupDeps): BackupPort & { tick(): Promise<void> } {
@@ -64,7 +68,7 @@ export function createBackup(deps: BackupDeps): BackupPort & { tick(): Promise<v
   let tooBig: string | null = null; // the commit that did not fit: the same one never will
   let driveDue: number | null = 0; // from when on to ask whether the folder is on another disk; null: asked since the start
   let unanswered = 0; // questions about this folder in a row
-  const { look = createLook(deps), waits = WAITS } = deps;
+  const { look = createLook(deps), put = putOnDisk, waits = WAITS } = deps;
   const askDrive = patient((dir) => deps.sharesDrive?.(dir) ?? sharesDrive({ dir, home: deps.home }));
   async function onOwnDrive(dir: string): Promise<boolean | null> {
     const sameDisk = await askDrive(dir, waits.make);
@@ -140,34 +144,45 @@ export function createBackup(deps: BackupDeps): BackupPort & { tick(): Promise<v
     for (let ms = deps.now(); ; ms += 1000) {
       const at = new Date(ms);
       const file = backupName(owner, at);
-      if (!existsSync(join(dir, file))) return { file, at };
+      if (!(await fsp.lstat(join(dir, file)).then(() => true, () => false))) return { file, at };
     }
   }
 
-  async function make(folder: BackupFile): Promise<{ file: string; at: string }> {
-    const keys = deps.core.keys();
-    if (keys === null) throw new KeyrefError("locked", "keyref is locked");
-    const [sync, device] = [deps.sync(), await readDevice(deps.home)];
-    if (sync === null || device === null) throw new KeyrefError("unavailable", "there is no vault to back up yet");
-    const there = (): Promise<boolean> => isThatFolder(folder.dir, folder.folderId);
-    const head = await sync.commitPending();
-    const owner = ownerOf(device.vaultId, device.deviceId);
+  // Work on the disk of the backups. At the limit nobody waits any more: the work is told to stop, and until it really ends nothing
+  // new is begun on that disk (every question that hangs holds a thread of the process).
+  const stuck = new Set<string>();
+  async function inTime<T>(dir: string, limitMs: number, work: (stop: AbortSignal) => Promise<T>): Promise<T> {
+    if (stuck.has(dir)) throw new BackupFailure("no-answer");
+    const stop = new AbortController();
+    const job = work(stop.signal);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        stuck.add(dir);
+        const over = (): void => void stuck.delete(dir);
+        job.then(over, over);
+        stop.abort();
+        reject(new BackupFailure("no-answer"));
+      }, limitMs);
+    });
     try {
-      if (!(await there())) throw new BackupFailure("folder-missing"); // never made again: without its disk it would be on the system disk
-      const { file, at } = await freeName(folder.dir, owner);
-      await writeBackupFile({ git: deps.git, home: deps.home, vaultDir: deps.vaultDir, keys, head, at, target: join(folder.dir, file) });
-      const done = { file, at: iso() };
-      await writeBackup(deps.home, { ...folder, lastOkAt: done.at, lastTriedAt: done.at, lastHead: head, lastFile: file, lastBytes: (await fsp.stat(join(folder.dir, file))).size, lastError: null, pendingSince: null });
-      seen = tooBig = null;
-      await tidy(folder.dir, owner, file).catch((err: unknown) => deps.log(`old backups not removed: ${codeOf(err)}`)); // the backup itself is good
-      return done;
-    } catch (err) {
-      if (!(err instanceof BackupFailure)) throw err;
-      const why: BackupError = err.why === "too-big" || err.why === "no-space" || (await there()) ? err.why : "folder-missing"; // pulled out meanwhile
-      if (why === "too-big") tooBig = head;
-      await writeBackup(deps.home, { ...folder, lastTriedAt: iso(), lastError: why, pendingSince: folder.pendingSince ?? (head === folder.lastHead ? null : iso()) });
-      throw new KeyrefError("unavailable", "the backup could not be made", { cause: err, reason: why });
+      return await Promise.race([job, limit]);
+    } finally {
+      clearTimeout(timer);
     }
+  }
+
+  // Only when the folder is still the chosen one: another may have been chosen while the disk was busy. In the write queue.
+  async function note(folder: BackupFile, change: (latest: BackupFile) => Partial<BackupFile>): Promise<void> {
+    const latest = await readBackup(deps.home);
+    if (latest?.dir === folder.dir && latest.folderId === folder.folderId) await writeBackup(deps.home, { ...latest, ...change(latest) });
+  }
+
+  async function failed(folder: BackupFile, head: string, err: unknown): Promise<never> {
+    if (!(err instanceof BackupFailure)) throw err;
+    if (err.why === "too-big") tooBig = head;
+    await note(folder, (latest) => ({ lastTriedAt: iso(), lastError: err.why, pendingSince: latest.pendingSince ?? (head === latest.lastHead ? null : iso()) }));
+    throw new KeyrefError("unavailable", "the backup could not be made", { cause: err, reason: err.why });
   }
 
   async function chosenFolder(): Promise<BackupFile> {
@@ -176,9 +191,53 @@ export function createBackup(deps: BackupDeps): BackupPort & { tick(): Promise<v
     return folder;
   }
 
-  async function now(): Promise<{ file: string; at: string }> {
-    if ((await checkDrive(await chosenFolder())).there === "unseen") throw new KeyrefError("unavailable", "the disk of the backup folder does not answer", { reason: "no-answer" });
-    return deps.core.enqueue(async () => make(await chosenFolder()));
+  async function make(): Promise<{ file: string; at: string }> {
+    const folder = await chosenFolder();
+    if ((await checkDrive(folder)).there === "unseen") throw noAnswer();
+    const device = await readDevice(deps.home);
+    if (device === null) throw new KeyrefError("unavailable", "there is no vault to back up yet");
+    const { dir } = folder;
+    const owner = ownerOf(device.vaultId, device.deviceId);
+    const isThere = (): Promise<boolean> => isThatFolder(dir, folder.folderId);
+    // never made again: without its disk it would be on the system disk
+    const mustBeThere = async (): Promise<void> => ((await isThere()) ? undefined : Promise.reject(new BackupFailure("folder-missing")));
+    const place = await inTime(dir, waits.make, async () => (await mustBeThere(), freeName(dir, owner))).catch((err: unknown) => (err instanceof BackupFailure ? err : Promise.reject(err)));
+
+    const { head, sealed, file } = await deps.core.enqueue(async () => {
+      const keys = deps.core.keys();
+      if (keys === null) throw new KeyrefError("locked", "keyref is locked");
+      const sync = deps.sync();
+      if (sync === null) throw new KeyrefError("unavailable", "there is no vault to back up yet");
+      const head = await sync.commitPending();
+      if (place instanceof BackupFailure) return failed(folder, head, place);
+      const sealed = await sealBackup({ git: deps.git, home: deps.home, vaultDir: deps.vaultDir, keys, head, at: place.at }).catch((err: unknown) => failed(folder, head, err));
+      return { head, sealed, file: place.file };
+    });
+
+    try {
+      await inTime(dir, waits.make + sealed.bytes / SLOWEST_BYTES_PER_MS, async (stop) => (await mustBeThere(), put(sealed, join(dir, file), stop)));
+    } catch (err) {
+      const why = err instanceof BackupFailure ? err.why : null;
+      const pulledOut = (why === "write-failed" || why === "verify-failed") && !(await inTime(dir, waits.make, isThere).catch(() => true));
+      return await deps.core.enqueue(() => failed(folder, head, pulledOut ? new BackupFailure("folder-missing", { cause: err }) : err), { vault: false });
+    } finally {
+      await dropSealed(sealed);
+    }
+
+    const done = { file, at: iso() };
+    await deps.core.enqueue(() => note(folder, () => ({ lastOkAt: done.at, lastTriedAt: done.at, lastHead: head, lastFile: file, lastBytes: sealed.bytes, lastError: null, pendingSince: null })), { vault: false });
+    seen = tooBig = null;
+    await inTime(dir, waits.make, () => tidy(dir, owner, file)).catch((err: unknown) => deps.log(`old backups not removed: ${codeOf(err)}`)); // the backup itself is good
+    return done;
+  }
+
+  // One at a time, in the order they were asked for. null: none is made now.
+  let line: Promise<unknown> | null = null;
+  function now(): Promise<{ file: string; at: string }> {
+    const mine = (line ?? Promise.resolve()).then(make);
+    const over = mine.then(() => {}, () => {}).then(() => void (line === over && (line = null)));
+    line = over;
+    return mine;
   }
 
   async function isDue(folder: BackupFile, head: string, unlocked: boolean): Promise<boolean> {
@@ -199,6 +258,7 @@ export function createBackup(deps: BackupDeps): BackupPort & { tick(): Promise<v
 
   async function tick(): Promise<void> {
     await checkDriveWhenDue(); // also while locked
+    if (line !== null) return; // what changes meanwhile is for the tick after it
     const unlocked = locked;
     locked = deps.core.keys() === null;
     if (locked) return;

@@ -33,7 +33,7 @@ const headerSchema = z.strictObject({
 });
 export type BackupHeader = z.infer<typeof headerSchema>;
 
-export type BackupError = "folder-missing" | "no-space" | "write-failed" | "verify-failed" | "too-big";
+export type BackupError = "folder-missing" | "no-space" | "write-failed" | "verify-failed" | "too-big" | "no-answer";
 export class BackupFailure extends Error {
   constructor(readonly why: BackupError, options?: { cause?: unknown }) {
     super(`backup not made: ${why}`, options);
@@ -83,9 +83,14 @@ export async function removeTemps(home: string, prefix: string, except: Readonly
 }
 export const tempPath = (home: string, prefix: string): string => join(home, `${prefix}${randomBytes(8).toString("hex")}`);
 
-export type WriteJob = { git: GitRunner; home: string; vaultDir: string; keys: Keys; head: string; at: Date; target: string };
+export type SealJob = { git: GitRunner; home: string; vaultDir: string; keys: Keys; head: string; at: Date };
+export type WriteJob = SealJob & { target: string };
+// A backup that is complete but for its place: start (the three lines) and the bundle beside it, in a folder of its own in the data
+// folder. All of it is sealed, and no key is needed from here on. bytes: of the whole file.
+export type Sealed = { dir: string; bundle: string; start: Buffer; bytes: number; bundleSha256: string };
+const inUse = new Set<string>(); // the folders of this process: a backup is written while the next one is sealed
 
-async function makeBundle(job: WriteJob, path: string): Promise<void> {
+async function makeBundle(job: SealJob, path: string): Promise<void> {
   const failed = (stderr: string): BackupFailure => new BackupFailure(NO_SPACE_RE.test(stderr) ? "no-space" : "write-failed");
   const made = await job.git(["bundle", "create", "--quiet", path, VAULT_REF], { cwd: job.vaultDir });
   if (made.code !== 0) throw failed(made.stderr);
@@ -94,10 +99,10 @@ async function makeBundle(job: WriteJob, path: string): Promise<void> {
   if (heads.code !== 0 || heads.stdout.trim() !== `${job.head} ${VAULT_REF}`) throw failed(heads.stderr);
 }
 
-async function writeWhole(job: WriteJob, bundle: string): Promise<void> {
-  const part = `${job.target}.${randomBytes(8).toString("hex")}.part`;
+const failure = (err: unknown): BackupFailure => (err instanceof BackupFailure ? err : new BackupFailure(isNoSpace(err) ? "no-space" : "write-failed", { cause: err }));
+
+async function startOf(job: SealJob, bundle: string): Promise<Omit<Sealed, "dir" | "bundle">> {
   const from = await fsp.open(bundle, "r");
-  let to: fsp.FileHandle | null = null;
   try {
     const hash = createHash("sha256");
     await eachChunk(from, 0, (chunk) => void hash.update(chunk));
@@ -111,44 +116,93 @@ async function writeWhole(job: WriteJob, bundle: string): Promise<void> {
       bundleSha256: hash.digest("hex"),
     };
     const lines = `${FIRST_LINE}\n${JSON.stringify(header)}\n`;
-    to = await openNew(part);
-    const out = to;
-    await append(out, `${lines}${sign(lines, job.keys).toString("hex")}\n`);
-    await eachChunk(from, 0, (chunk) => append(out, chunk));
-    await out.sync();
-    await out.close();
-    to = null;
-    await retryBusy(() => fsp.rename(part, job.target));
-  } catch (err) {
-    if (to !== null) {
-      await to.close().catch(() => {});
-      await fsp.rm(part, { force: true }).catch(() => {}); // only a file this call made: when openNew failed, what is there is not ours
+    const start = Buffer.from(`${lines}${sign(lines, job.keys).toString("hex")}\n`);
+    const bytes = start.length + header.bundleBytes;
+    try {
+      readHeader(start, bytes, { vaultId: job.keys.vaultId, keysFor: () => job.keys });
+    } catch (err) {
+      throw new BackupFailure("verify-failed", { cause: err });
     }
-    throw err;
+    return { start, bytes, bundleSha256: header.bundleSha256 };
   } finally {
     await from.close().catch(() => {});
   }
 }
 
-/** Writes the backup and reads it back. Throws BackupFailure; the target exists afterwards only when it passed every check. */
-export async function writeBackupFile(job: WriteJob): Promise<void> {
-  await removeTemps(job.home, TEMP_PREFIX); // the write queue runs one of these at a time: what is there was left by a run that died
-  const temp = tempPath(job.home, TEMP_PREFIX);
+/** Everything of a backup that needs the vault or a key. Throws BackupFailure. What it gives ends with dropSealed. */
+export async function sealBackup(job: SealJob): Promise<Sealed> {
+  await removeTemps(job.home, TEMP_PREFIX, inUse); // what is there and not in use was left by a run that died
+  const dir = tempPath(job.home, TEMP_PREFIX);
+  inUse.add(dir);
   try {
-    await fsp.mkdir(temp, { mode: 0o700 });
-    const bundle = join(temp, "vault.bundle");
+    await fsp.mkdir(dir, { mode: 0o700 });
+    const bundle = join(dir, "vault.bundle");
     await makeBundle(job, bundle);
-    await writeWhole(job, bundle);
+    return { dir, bundle, ...(await startOf(job, bundle)) };
   } catch (err) {
-    throw err instanceof BackupFailure ? err : new BackupFailure(isNoSpace(err) ? "no-space" : "write-failed", { cause: err });
-  } finally {
-    await fsp.rm(temp, { recursive: true, force: true }).catch(() => {});
+    await dropSealed({ dir });
+    throw failure(err);
   }
+}
+
+export async function dropSealed({ dir }: Pick<Sealed, "dir">): Promise<void> {
+  await fsp.rm(dir, { recursive: true, force: true }).catch(() => {}); // Windows keeps it while a write hangs: the next backup removes it
+  inUse.delete(dir);
+}
+
+async function readsBack(path: string, { start, bytes, bundleSha256 }: Sealed): Promise<boolean> {
+  const from = await fsp.open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   try {
-    await openBackupFile(job.target, { vaultId: job.keys.vaultId, keysFor: () => job.keys }, null);
+    const first = Buffer.alloc(start.length);
+    await from.read(first, 0, first.length, 0);
+    const hash = createHash("sha256");
+    await eachChunk(from, start.length, (chunk) => void hash.update(chunk));
+    return (await from.stat()).size === bytes && first.equals(start) && hash.digest("hex") === bundleSha256;
+  } finally {
+    await from.close().catch(() => {});
+  }
+}
+
+/**
+ * Writes the file beside its place, reads it back, and only then gives it its name: the target is there only when it is whole.
+ * Throws BackupFailure. stop: nobody waits any more (the disk did not answer), so it must not appear when the disk goes on later.
+ */
+export async function putOnDisk(sealed: Sealed, target: string, stop?: AbortSignal): Promise<void> {
+  const part = `${target}.${randomBytes(8).toString("hex")}.part`;
+  let from: fsp.FileHandle | null = null;
+  let to: fsp.FileHandle | null = null;
+  let made = false;
+  try {
+    from = await fsp.open(sealed.bundle, "r");
+    const out = (to = await openNew(part));
+    made = true;
+    await append(out, sealed.start);
+    await eachChunk(from, 0, (chunk) => {
+      stop?.throwIfAborted();
+      return append(out, chunk);
+    });
+    await out.sync();
+    await out.close();
+    to = null;
+    if (!(await readsBack(part, sealed).catch(() => false))) throw new BackupFailure("verify-failed");
+    stop?.throwIfAborted();
+    await retryBusy(() => fsp.rename(part, target));
   } catch (err) {
-    await fsp.rm(job.target, { force: true }).catch(() => {}); // it would pass for the newest backup
-    throw new BackupFailure("verify-failed", { cause: err });
+    await to?.close().catch(() => {});
+    if (made) await fsp.rm(part, { force: true }).catch(() => {}); // only a file this call made: when openNew failed, what is there is not ours
+    throw failure(err);
+  } finally {
+    await from?.close().catch(() => {});
+  }
+}
+
+/** Both in one, for a place on this computer's own disk. */
+export async function writeBackupFile(job: WriteJob): Promise<void> {
+  const sealed = await sealBackup(job);
+  try {
+    await putOnDisk(sealed, job.target);
+  } finally {
+    await dropSealed(sealed);
   }
 }
 
