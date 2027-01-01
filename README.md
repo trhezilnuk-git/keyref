@@ -90,6 +90,8 @@ reg delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v keyref /f
 
 ### 안내서의 Mac 명령을 Windows에서 할 때
 
+안내서와 앱의 설명은 단추로 Mac과 Windows를 고릅니다. 처음에는 이 컴퓨터의 것이 나옵니다.
+
 | 안내서(Mac) | Windows |
 |---|---|
 | 터미널 | PowerShell |

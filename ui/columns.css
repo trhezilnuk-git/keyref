@@ -82,9 +82,26 @@ body {
   font-weight: 650;
 }
 
-.rowbtn .s {
+.rowbtn .s,
+.group-note {
   color: var(--muted);
   font-size: 0.9rem;
+}
+
+/* the settings: rows in named groups, each row with one mark beside its name */
+.row-groups {
+  display: grid;
+  gap: 1.5rem;
+  margin-top: 0.75rem;
+}
+
+.group-title {
+  font-weight: 650;
+}
+
+.rowbtn .badges {
+  align-items: center;
+  margin: 0;
 }
 
 /* the one loud thing: a stand-in key reads like a keycap, set in the fixed-width font (D62) */

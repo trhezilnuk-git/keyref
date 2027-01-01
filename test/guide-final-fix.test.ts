@@ -83,8 +83,8 @@ describe("10.8: the removal card", () => {
 // 기타: a new user does not know where README.md is. Each pointer to it says it is in the downloaded folder.
 describe("기타: the README pointer says where the file is", () => {
   test("the Windows line names the README in the downloaded folder, and the README has a Windows section", () => {
-    expect(card("download-zip")).toContain("받은 폴더의 <code>README.md</code>");
-    expect(card("download-zip-en")).toContain("<code>README.md</code> in the downloaded folder");
+    expect(card("install-run")).toContain("받은 폴더의 <code>README.md</code>");
+    expect(card("install-run-en")).toContain("<code>README.md</code> in the downloaded folder");
     expect(readFileSync(join(ROOT, "README.md"), "utf8")).toContain("\n## Windows\n");
     expect(said("mac.notmac.todo.en")).toContain("Windows section of README.md");
   });

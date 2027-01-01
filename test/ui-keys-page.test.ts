@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { openAppPage, type AppPage } from "./helpers/app-page";
 import { fakeValue, registerProject } from "./helpers/core-fixture";
+import { en, ko } from "./helpers/ui-text";
 
 setDefaultTimeout(60_000);
 
@@ -12,6 +13,22 @@ const SHOWN_COLUMNS = `[...document.querySelectorAll("#main tbody tr:first-child
 const FK = `document.activeElement?.dataset.fk ?? null`;
 const LONG = "a-very-long-name-that-goes-on-and-on-without-any-space-in-it";
 const COUNT = 60;
+const WIDTHS = [1200, 1440] as const; // the right column is 360px and 432px wide
+/** What sticks out of the column of the open screen, at both widths, for both systems where the screen has a pick, with every fold open. */
+async function misfits(page: AppPage, column: string, name: string): Promise<[string, string[]][]> {
+  const bad: [string, string[]][] = [];
+  const picks = `[...document.querySelectorAll("#${column} .os-guide button[data-os]")]`;
+  await page.js(`document.querySelectorAll("#${column} details").forEach((d) => { d.open = true; })`);
+  for (const os of (await page.js<number>(`${picks}.length`)) > 0 ? ["windows", "mac"] : [""]) {
+    if (os) await page.js(`${picks}.find((b) => b.dataset.os === "${os}").click()`);
+    for (const width of WIDTHS) {
+      await page.size(width, 800);
+      const out = await page.js<string[]>(outOf(column));
+      if (out.length > 0) bad.push([`${name} ${os} ${width}`, out.slice(0, 4)]);
+    }
+  }
+  return bad;
+}
 /** How many lines a text takes. */
 const LINES = `((n) => { const tops = new Set(), r = document.createRange(), texts = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); while (texts.nextNode()) { r.selectNodeContents(texts.currentNode); for (const b of r.getClientRects()) tops.add(Math.round(b.bottom)); } return tops.size; })`;
 
@@ -170,10 +187,8 @@ describe("the keys screen, in Chrome", () => {
       const bad: [string, string[]][] = [];
       for (const hash of hashes) {
         await page.go(hash);
-        await page.js(`document.querySelectorAll("#detail details").forEach((d) => { d.open = true; })`);
         expect([hash, await page.js<number>(`document.getElementById("detail").clientWidth > 300 && document.getElementById("detail").textContent.trim().length`)]).not.toEqual([hash, 0]);
-        const out = await page.js<string[]>(outOf("detail"));
-        if (out.length > 0) bad.push([hash, out.slice(0, 4)]);
+        bad.push(...(await misfits(page, "detail", hash)));
       }
       expect(bad).toEqual([]);
     });
@@ -181,7 +196,7 @@ describe("the keys screen, in Chrome", () => {
 });
 
 // The states a fresh app does not have: GitHub on and stopped, a backup folder, files to restore from, two values for one key.
-describe("the right column at 360px, in the fuller states", () => {
+describe("the right column at 360px and 432px, in the fuller states", () => {
   const at = "2026-12-30T05:00:00.000Z";
   const dir = `/Volumes/KEYS/${LONG}/keyref-backup`;
   const github = { mode: "on", repo: `octo-fake-account-name/${LONG}`, account: "octo-fake-account-name", reason: null, checkedAt: at, inherited: true };
@@ -203,6 +218,7 @@ describe("the right column at 360px, in the fuller states", () => {
       let seen = "";
       for (const [name, remote] of Object.entries(states)) {
         await page.answer({ "GET /web/remote": remote });
+        await page.go("#/keys");
         await page.js(`location.reload()`);
         await Bun.sleep(300);
         await page.waitFor(`document.querySelector("#main [aria-selected], #main tbody tr")`, "the app again");
@@ -212,11 +228,11 @@ describe("the right column at 360px, in the fuller states", () => {
         for (const hash of hashes) {
           await page.go(hash);
           await Bun.sleep(150); // its own answers
-          await page.js(`document.querySelectorAll("#detail details").forEach((d) => { d.open = true; })`);
           seen += await page.js<string>(`document.getElementById("detail").textContent`);
-          const out = await page.js<string[]>(outOf("detail"));
-          if (out.length > 0) bad.push([`${name} ${hash}`, out.slice(0, 4)]);
+          bad.push(...(await misfits(page, "detail", `${name} ${hash}`)));
         }
+        await page.go("#/keycheck"); // in the middle column
+        bad.push(...(await misfits(page, "main", `${name} #/keycheck`)));
       }
       for (const width of [1440, 1200, 768]) { // both warnings at once, in the last column
         await page.size(width, 800);
@@ -227,6 +243,28 @@ describe("the right column at 360px, in the fuller states", () => {
         expect([width, await page.js<boolean>(`${badges}.every((b) => b.getBoundingClientRect().right <= b.parentElement.getBoundingClientRect().right)`)]).toEqual([width, true]);
       }
       for (const text of [github.repo, dir, `stripe/${LONG}`]) expect([text, seen.includes(text)]).toEqual([text, true]); // the fuller states were there
+      expect(bad).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test.each(["ko", "en"] as const)("%s: the screens of the first setup fit", async (lang) => {
+    const page = await openAppPage({ state: "setup", lang });
+    try {
+      const t = lang === "ko" ? ko : en;
+      const press = async (key: string): Promise<void> => {
+        await page.js(`[...document.querySelectorAll("#main button")].find((b) => b.textContent === ${JSON.stringify(t(key))}).click()`);
+        await Bun.sleep(300);
+      };
+      const bad = await misfits(page, "main", "start");
+      await press("setup.new_restore");
+      expect(await page.js<number>(`document.querySelectorAll("#main .os-guide").length`)).toBeGreaterThan(0);
+      bad.push(...(await misfits(page, "main", "restore")));
+      await press("setup.back");
+      await press("setup.new_button");
+      await page.waitFor(`document.querySelector("#main").textContent.includes(${JSON.stringify(t("setup.key_once_title"))})`, "the first key");
+      bad.push(...(await misfits(page, "main", "the first key")));
       expect(bad).toEqual([]);
     } finally {
       await page.close();

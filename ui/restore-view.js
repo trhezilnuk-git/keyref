@@ -29,13 +29,15 @@ const lostBox = (el, t, body) => el("div", { class: "notice warn", role: "alert"
  * onEdit(): the path is being typed, so what was said about the last one no longer fits.
  * look: the text of the button beside the path box; without it a typed path counts when the box is left.
  */
-function buildFilePicker({ el, t, field, files, none, onPick, onEdit }) {
+function buildFilePicker({ el, t, field, files, none, onPick, onEdit, osGuide = (render) => render(t) }) {
   const path = el("input", { type: "text", autocomplete: "off", spellcheck: "false", maxLength: 4096, on: { input: () => onEdit(), change: () => onPick(), keydown: (event) => {
     if (event.key !== "Enter") return;
     event.preventDefault();
     onPick();
   } } });
-  const typed = el("div", {}, field(t("restore.path"), path, t("restore.path_hint")), el("button", { type: "button", class: "btn", on: { click: () => onPick() } }, t("restore.look")));
+  const HINT = "restore-path-hint";
+  path.setAttribute("aria-describedby", HINT);
+  const typed = el("div", {}, field(t("restore.path"), path), osGuide((said) => el("p", { class: "hint", id: HINT }, said("restore.path_hint"))), el("button", { type: "button", class: "btn", on: { click: () => onPick() } }, t("restore.look")));
   const choice = (file, i) => {
     const id = file ? `file-${i}` : "file-other";
     const input = el("input", { type: "radio", name: "backup-file", id, value: file?.path ?? OTHER, checked: file ? i === 0 : files.length === 0, on: { change: () => {
@@ -63,7 +65,7 @@ let running = null; // the restore this page asked for, until it is answered. It
 
 /** @param {Record<string, any>} deps deps.model.backup.restorePending: a restore that was cut is not undone, so there is nothing to choose */
 export function buildRestoreSettings(deps) {
-  const { el, t, field, accountName, nextFieldId, api, messageOf, dropSessionOn, saveBlocked, blockedBox, refresh, readBackup, notify, refLabel, guide = () => null } = deps;
+  const { el, t, field, accountName, nextFieldId, api, messageOf, dropSessionOn, saveBlocked, blockedBox, refresh, readBackup, notify, refLabel, guide = () => null, osGuide } = deps;
   const slot = el("div", {});
   const files = el("div", {});
   const said = el("p", { class: "hint", role: "status" });
@@ -79,7 +81,7 @@ export function buildRestoreSettings(deps) {
     try {
       const { items } = await api("GET", "/web/restore/files");
       said.textContent = "";
-      picker = buildFilePicker({ el, t, field, files: items, none: t(deps.model.backup?.folder ? "restore.none_used" : "restore.none"), onPick: preview, onEdit: forget });
+      picker = buildFilePicker({ el, t, field, files: items, none: t(deps.model.backup?.folder ? "restore.none_used" : "restore.none"), onPick: preview, onEdit: forget, osGuide });
       files.replaceChildren(picker.node);
       if (items.length > 0) await preview();
     } catch (err) {
@@ -197,7 +199,7 @@ export function buildRestoreSettings(deps) {
  * The first setup from a backup file. passwords: the two boxes of ui/setup.js with their rule; onDone(reply) gets the session.
  * @param {Record<string, any>} deps
  */
-export function buildEmptyRestore({ el, t, field, secretInput, api, messageOf, passwords, errorBox, onDone, onBack, guide = () => null }) {
+export function buildEmptyRestore({ el, t, field, secretInput, api, messageOf, passwords, errorBox, onDone, onBack, guide = () => null, osGuide }) {
   const key = secretInput();
   const files = el("div", {});
   const said = el("p", { class: "hint", role: "status" });
@@ -289,7 +291,7 @@ export function buildEmptyRestore({ el, t, field, secretInput, api, messageOf, p
   });
 
   const showFiles = (items) => {
-    picker = buildFilePicker({ el, t, field, files: items, none: t("restore.none"), onPick: () => (forget(), void check()), onEdit: () => forget() });
+    picker = buildFilePicker({ el, t, field, files: items, none: t("restore.none"), onPick: () => (forget(), void check()), onEdit: () => forget(), osGuide });
     files.replaceChildren(picker.node);
   };
   said.textContent = t("restore.loading");

@@ -32,6 +32,6 @@ describe("6: the connect screen says where keyref open opens", () => {
     expect(ko("access.other_browser")).toContain("기본 브라우저");
     expect(en("access.other_browser")).toContain("default browser");
     const app = require("node:fs").readFileSync(require("node:path").join(import.meta.dir, "..", "ui", "app.js"), "utf8");
-    expect(app).toContain('el("p", { class: "hint" }, t("access.other_browser"))');
+    expect(app).toContain('el("p", { class: "hint" }, said("access.other_browser"))');
   });
 });

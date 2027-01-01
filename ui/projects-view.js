@@ -2,7 +2,7 @@
 const { buildPanel } = await import(`./shell.js${new URL(import.meta.url).search}`);
 
 export function buildProjectsView(deps) {
-  const { el, t, guide, field, accountName, notify, messageOf, dropSessionOn, api, refresh, redraw, nextFieldId, selectedId = null, form = null, bindListKeys } = deps;
+  const { el, t, guide, osGuide = (render) => render(t), field, accountName, notify, messageOf, dropSessionOn, api, refresh, redraw, nextFieldId, selectedId = null, form = null, bindListKeys } = deps;
   const go = (hash) => { location.hash = hash; };
 
   function revokePanel(p) {
@@ -25,7 +25,7 @@ export function buildProjectsView(deps) {
 
   const list = el("ul", { class: "rows", role: "listbox", "aria-label": t("view.projects") });
   const empty = el("div", { class: "empty" }, el("p", {}, t("projects.empty")),
-    el("p", { class: "hint" }, ...t.nodes("projects.hint", { cmd: el("code", {}, "keyref init") })), guide("projects"), guide("projects.gitignore"));
+    osGuide((said) => el("p", { class: "hint" }, ...said.nodes("projects.hint", { cmd: el("code", {}, "keyref init") }))), guide("projects"), guide("projects.gitignore"));
   const detailSlot = el("div");
   const row = (p) => el("li", { id: `project-${p.id}`, role: "option", "aria-selected": p.id === selectedId ? "true" : "false", tabIndex: -1, on: { click: () => go(`#/projects/${encodeURIComponent(p.id)}`) } },
     el("button", { type: "button", class: "rowbtn" },
