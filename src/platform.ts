@@ -36,7 +36,7 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export type ToolName = "open" | "osascript" | "launchctl" | "ps" | "icacls" | "whoami" | "reg" | "rundll32" | "powershell" | "taskkill";
+export type ToolName = "open" | "osascript" | "launchctl" | "ps" | "diskutil" | "icacls" | "whoami" | "reg" | "rundll32" | "powershell" | "taskkill";
 export type ToolResult = { code: number; stdout: string; stderr: string };
 export type RunTool = (
   tool: ToolName,
@@ -59,6 +59,7 @@ export function systemToolPath(
     if (tool === "osascript") return "/usr/bin/osascript";
     if (tool === "launchctl") return "/bin/launchctl";
     if (tool === "ps") return "/bin/ps";
+    if (tool === "diskutil") return "/usr/sbin/diskutil";
   } else if (WINDOWS_TOOLS.has(tool)) {
     const root = systemRoot && DRIVE_ROOT_RE.test(systemRoot) ? systemRoot : "C:\\Windows";
     const system32 = win32.join(root, "System32");

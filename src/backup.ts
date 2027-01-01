@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { BackupFailure, VAULT_REF, writeBackupFile, type BackupError } from "./backup-file";
 import { backupName, backupPrefix, externalDisks, findBackups, isThatFolder, ownerOf, prepareFolder, type Owner, type Place } from "./backup-folder";
+import { createLook, patient, sharesDrive, type Look, type LookedAt } from "./backup-place";
 import type { Core } from "./core";
 import { KeyrefError } from "./errors";
 import { createLocalGit, type GitRunner } from "./git-tools";
@@ -19,8 +20,13 @@ const RETRY_MS = 10 * 60_000;
 const KEEP = 5;
 const CUT_WRITE_RE = /^\d{8}-\d{6}Z\.krbak\.[0-9a-f]{16}\.part$/; // what writeBackupFile leaves when the power goes
 
-// lastBytes: null when the last file is not there now (the disk is away).
-export type BackupFolderView = Omit<BackupFile, "format" | "folderId" | "lastHead"> & { lastBytes: number | null };
+const LATE_MS = 15 * 60_000; // a change that waits longer than this is not "backed up soon" any more
+const WAITS = { status: 2000, make: 30_000 }; // how long a disk may take to answer: the screen waits, a backup
+
+// How it is now, not how it was after the last backup (D185). there, sameDisk, cloudPlace: src/backup-place.ts. lastBytes: null when
+// the last file is not there. changed: a key is not in the last backup. late: and that for too long, whatever the reason.
+export type BackupFolderView = Omit<BackupFile, "format" | "folderId" | "lastHead" | "lastBytes"> &
+  Pick<Look, "there" | "cloudPlace"> & { lastBytes: number | null; changed: boolean; late: boolean };
 export type BackupStatus = { folder: BackupFolderView | null; places: readonly Place[]; restorePending: boolean };
 export type BackupPort = {
   // Begins the backups the daemon makes by itself; the answer ends them.
@@ -39,6 +45,9 @@ export type BackupDeps = {
   sync: () => Pick<Sync, "commitPending"> | null; // made after this one
   now(): number;
   places(): Promise<readonly Place[]>;
+  look?(folder: LookedAt): Promise<Look>;
+  sharesDrive?(dir: string): Promise<boolean>;
+  waits?: typeof WAITS;
   log(line: string): void; // codes only
 };
 
@@ -50,6 +59,22 @@ export function createBackup(deps: BackupDeps): BackupPort & { tick(): Promise<v
   let seen: { head: string; first: number; last: number } | null = null;
   let locked = true;
   let tooBig: string | null = null; // the commit that did not fit: the same one never will
+  const { look = createLook(deps), waits = WAITS } = deps;
+  const looks = patient((folder) => look(JSON.parse(folder) as LookedAt));
+  const placesOf = patient(() => deps.places());
+  let lastPlaces: readonly Place[] = [];
+
+  // No answer in time: not known. It is not asked in the write queue, so a disk that hangs holds no save.
+  const lookNow = async ({ dir, folderId, sameDisk, lastFile, lastBytes }: BackupFile, limitMs: number): Promise<Look> =>
+    (await looks(JSON.stringify({ dir, folderId, sameDisk, lastFile, lastBytes }), limitMs)) ?? { there: "unseen", sameDisk, cloudPlace: false, bytes: null };
+
+  // Since when a record waits for its commit: normally for a moment, but a git that cannot commit leaves it there. Infinity: none
+  // does. A git that hangs holds the state no longer than a disk does.
+  const uncommittedSince = patient(async () => {
+    const r = await deps.git(["--no-optional-locks", "status", "--porcelain", "--", "records/*.json"], { cwd: deps.vaultDir }).catch(() => null);
+    if (r?.code === 0 && r.stdout === "") return Infinity;
+    return fsp.stat(join(deps.vaultDir, "records")).then((s) => s.mtimeMs, () => Infinity);
+  });
 
   async function headNow(): Promise<string | null> {
     const file = await fsp.readFile(join(deps.vaultDir, ".git", ...VAULT_REF.split("/")), "utf8").catch(() => ""); // every ten seconds: no process for it
@@ -88,7 +113,7 @@ export function createBackup(deps: BackupDeps): BackupPort & { tick(): Promise<v
       const { file, at } = await freeName(folder.dir, owner);
       await writeBackupFile({ git: deps.git, home: deps.home, vaultDir: deps.vaultDir, keys, head, at, target: join(folder.dir, file) });
       const done = { file, at: iso() };
-      await writeBackup(deps.home, { ...folder, lastOkAt: done.at, lastTriedAt: done.at, lastHead: head, lastFile: file, lastError: null, pendingSince: null });
+      await writeBackup(deps.home, { ...folder, lastOkAt: done.at, lastTriedAt: done.at, lastHead: head, lastFile: file, lastBytes: (await fsp.stat(join(folder.dir, file))).size, lastError: null, pendingSince: null });
       seen = tooBig = null;
       await tidy(folder.dir, owner, file).catch((err: unknown) => deps.log(`old backups not removed: ${codeOf(err)}`)); // the backup itself is good
       return done;
@@ -101,12 +126,16 @@ export function createBackup(deps: BackupDeps): BackupPort & { tick(): Promise<v
     }
   }
 
-  const now = (): Promise<{ file: string; at: string }> =>
-    deps.core.enqueue(async () => {
-      const folder = await readBackup(deps.home);
-      if (folder === null) throw new KeyrefError("bad_request", "no folder for backups was chosen", { reason: "not-set" });
-      return make(folder);
-    });
+  async function chosenFolder(): Promise<BackupFile> {
+    const folder = await readBackup(deps.home);
+    if (folder === null) throw new KeyrefError("bad_request", "no folder for backups was chosen", { reason: "not-set" });
+    return folder;
+  }
+
+  async function now(): Promise<{ file: string; at: string }> {
+    if ((await lookNow(await chosenFolder(), waits.make)).there === "unseen") throw new KeyrefError("unavailable", "the disk of the backup folder does not answer", { reason: "no-answer" });
+    return deps.core.enqueue(async () => make(await chosenFolder()));
+  }
 
   async function isDue(folder: BackupFile, head: string, unlocked: boolean): Promise<boolean> {
     const at = deps.now();
@@ -153,7 +182,8 @@ export function createBackup(deps: BackupDeps): BackupPort & { tick(): Promise<v
     },
     setFolder: (path, acceptCloud) =>
       deps.core.enqueue(async () => {
-        const { dir, folderId, cloud, sameDisk } = await prepareFolder(path, { home: deps.home, userHome: deps.userHome, acceptCloud });
+        const { dir, folderId, cloud } = await prepareFolder(path, { home: deps.home, userHome: deps.userHome, acceptCloud });
+        const sameDisk = await (deps.sharesDrive?.(dir) ?? sharesDrive({ dir, home: deps.home }));
         const before = await readBackup(deps.home).catch(() => null); // a file that cannot be read is replaced by this choice
         await writeBackup(deps.home, {
           format: 1, dir, folderId, cloud, sameDisk,
@@ -164,12 +194,21 @@ export function createBackup(deps: BackupDeps): BackupPort & { tick(): Promise<v
       }, { vault: false }),
     off: () => deps.core.enqueue(() => removeBackup(deps.home), { vault: false }),
     async status() {
-      const [folder, places] = [await readBackup(deps.home), await deps.places()];
+      const folder = await readBackup(deps.home);
+      const [places, seenNow, head, waiting] = await Promise.all([
+        placesOf("", waits.status),
+        folder && lookNow(folder, waits.status),
+        folder && headNow(),
+        folder && uncommittedSince("", waits.status),
+      ]);
+      lastPlaces = places ?? lastPlaces;
       const restorePending = existsSync(restorePendingPath(deps.home));
-      if (folder === null) return { folder: null, places, restorePending };
-      const { format: _format, folderId: _folderId, lastHead: _lastHead, ...shown } = folder;
-      const lastBytes = folder.lastFile === null ? null : await fsp.stat(join(folder.dir, folder.lastFile)).then((s) => s.size, () => null);
-      return { folder: { ...shown, lastBytes }, places, restorePending };
+      if (folder === null || seenNow === null) return { folder: null, places: lastPlaces, restorePending };
+      const { format: _format, folderId: _folderId, lastHead, ...shown } = folder;
+      const since = Math.min(waiting ?? Infinity, folder.pendingSince === null ? Infinity : Date.parse(folder.pendingSince));
+      const { bytes, ...live } = seenNow;
+      const changes = { changed: head !== lastHead || waiting !== Infinity, late: deps.now() - since > LATE_MS };
+      return { folder: { ...shown, ...live, lastBytes: bytes, ...changes }, places: lastPlaces, restorePending };
     },
   };
 }

@@ -94,7 +94,8 @@ async function isCloud(real: string, userHome: string, env: Readonly<Record<stri
 }
 
 export type FolderOptions = { home: string; userHome: string; acceptCloud: boolean; env?: Readonly<Record<string, string | undefined>> };
-export type Folder = { dir: string; folderId: string; cloud: boolean; sameDisk: boolean };
+// cloud: it looks like one. Enough for a warning, no proof that it is one (src/backup-place.ts looks for that).
+export type Folder = { dir: string; folderId: string; cloud: boolean };
 
 /** Checks the place a person chose and makes the folder in it. The place itself has to be there: it is never made. */
 export async function prepareFolder(path: string, opts: FolderOptions): Promise<Folder> {
@@ -113,7 +114,7 @@ export async function prepareFolder(path: string, opts: FolderOptions): Promise<
     if (!(await fsp.lstat(dir)).isDirectory()) throw refused("link", `${FOLDER_NAME} is there and is not a folder`);
     const folderId = (await readMarker(dir)) ?? (await writeMarker(dir)); // another computer may keep its backups here too
     await fsp.access(dir, constants.W_OK);
-    return { dir, folderId, cloud, sameDisk: (await fsp.stat(dir)).dev === (await fsp.stat(opts.home)).dev };
+    return { dir, folderId, cloud };
   } catch (err) {
     if (err instanceof KeyrefError) throw err;
     throw new KeyrefError("bad_request", "nothing can be written in this folder", { cause: err, reason: "not-writable" });

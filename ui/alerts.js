@@ -7,7 +7,7 @@ const { backupChoice, PASSING } = await import(`./backup-choice.js${new URL(impo
 const STALE_DAYS = 7;
 const DAY_MS = 86_400_000;
 // What the band about GitHub adds about the other backup, by its state.
-const FILES_TAIL = { done: "done", off: "off", unread: "unread" };
+const FILES_TAIL = { done: "done", off: "off", unread: "unread", unseen: "unread" };
 
 // Nobody has to do anything about the PASSING reasons: keyref tries again by itself, and the chip says it as before.
 const isStopped = (remote) => remote?.mode === "stopped" && !PASSING.includes(remote.reason);
@@ -18,7 +18,7 @@ const isStopped = (remote) => remote?.mode === "stopped" && !PASSING.includes(re
  * @param {{ t: any, remote: any, backup: any, sync?: any, now: number }} state
  */
 export function alertsOf({ t, remote, backup, sync, now }) {
-  const { github, files } = backupChoice({ remote, backup, sync });
+  const { github, files } = backupChoice({ remote, backup, sync }, now);
   const folder = backup?.folder ?? null;
   const open = { key: "alert.open_backup", href: "#/settings/backup" };
   const found = [];
@@ -35,7 +35,12 @@ export function alertsOf({ t, remote, backup, sync, now }) {
     const said = asked ? t("alert.ask", { account: remote.account ?? remote.repo.split("/")[0] }) : t("alert.stopped", { why: whyStopped(t, remote) });
     found.push({ kind: asked ? "ask" : "stopped", overdue: tail === "off" || tail === "weak", text: `${said} ${t(`alert.files.${tail}`)}`, actions: [{ key: asked ? "alert.answer" : "alert.why_and_todo", href: "#/settings/github" }] });
   }
-  if (folder) {
+  const gone = files === "no-folder" || files === "no-file";
+  if (gone) {
+    const act = files === "no-folder" ? { key: "backup.choose_again", href: "#/settings/backup/folder" } : { key: "backup.now", run: "backup" };
+    found.push({ kind: "gone", overdue: github !== "done", text: t(`alert.${files}`), actions: [act, open] });
+  }
+  if (folder && !gone) {
     const late = folder.pendingSince ? Math.floor((now - Date.parse(folder.pendingSince)) / DAY_MS) : 0;
     const why = folder.lastError ? problemText(t, folder) : "";
     // a disk that is not plugged in is no failure until it has been away for a week
@@ -71,6 +76,7 @@ export function chipOf({ t, remote, backup, sync }) {
   if (remote?.mode === "off" && backupChoice({ remote, backup, sync }).files === "done") return { text: t("chip.files"), kind: "synced", href: "#/settings/backup" };
   if (remote?.mode === "off") return { text: t("chip.off"), kind: "off", href: "#/settings/github" };
   if (isStopped(remote)) return { text: t("chip.stopped"), kind: "problem", href: "#/settings/github" };
+  if (backupChoice({ remote, backup, sync }).github === "old") return { text: t("chip.old"), kind: "pending", href: "#/settings/github" };
   return null;
 }
 

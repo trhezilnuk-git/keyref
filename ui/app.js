@@ -3,8 +3,9 @@
 import { buildKeyCheckBand, buildKeyCheckSettings, buildKeyCheckView, opensByItself, placeNames } from "/assets/keycheck.js";
 import { buildGettingStarted, buildHelpView, guideHref, HELP_TOPIC_IDS, helpTopics } from "/assets/help.js";
 import { buildPasswordForm } from "/assets/password.js";
+import { backupChoice } from "/assets/backup-choice.js";
 import { alertsOf, buildAlertBands, buildBlockedBox, chipOf, isRestorePending } from "/assets/alerts.js";
-import { buildBackupSettings } from "/assets/backup-view.js";
+import { buildBackupSettings, problemText } from "/assets/backup-view.js";
 import { buildRemoteSettings } from "/assets/remote.js";
 import { buildRestoreSettings } from "/assets/restore-view.js";
 import { buildKeysView } from "/assets/keys-view.js";
@@ -105,7 +106,8 @@ const osGuide = makeOsGuide({
   textOf: (os) => makeText(DICTS[os][t.lang], t.lang),
   onPick: (os) => {
     localStorage.setItem(OS_KEY, os);
-    drawGuideLink();
+    // every link into the guide on the screen, also the ones outside the place that was pressed
+    for (const link of document.querySelectorAll('a[href^="/guide?"]')) link.setAttribute("href", link.getAttribute("href").replace(/&os=\w+/, `&os=${os}`));
   },
 });
 const placeAddress = (place) => guideAddress(t.lang, theme, place, osGuide.os());
@@ -392,6 +394,7 @@ const readState = (path) => api("GET", path).catch((err) => {
   return null;
 });
 let backupsReadAt = 0;
+let choiceShown = ""; // what the page says about the two backups: time alone can change it
 async function loadBackups() {
   const [remote, backup] = await Promise.all([readState("/web/remote"), readState("/web/backup")]);
   backupsReadAt = Date.now();
@@ -421,6 +424,7 @@ const setRemote = (remote) => {
 const readBackup = async () => takeBackups({ backup: await readState("/web/backup") });
 
 function drawBackupBand() {
+  choiceShown = JSON.stringify(backupChoice(model));
   const alerts = alertsOf({ t, ...model, now: Date.now() });
   const kept = document.activeElement?.closest?.("#backup-band") ? document.activeElement.dataset.fk : null;
   backupBand.replaceChildren(...buildAlertBands({ el, t, alerts, run: runAlert }));
@@ -437,7 +441,7 @@ async function runAlert(name) {
     notify(t("backup.done"));
   } catch (err) {
     if (dropSessionOn(err)) return;
-    notify(isRestorePending(err) ? t("blocked.idle_body") : t.has(`backup.error.${err.reason}`) ? t(`backup.error.${err.reason}`) : messageOf(err), "bad");
+    notify(isRestorePending(err) ? t("blocked.idle_body") : t.has(`backup.error.${err.reason}`) ? problemText(t, { ...model.backup?.folder, lastError: err.reason }) : messageOf(err), "bad");
   }
   await readBackup().catch((err) => void dropSessionOn(err));
 }
@@ -792,7 +796,9 @@ async function refresh() {
   const more = next.approvals.length > model.approvals.length;
   const countChanged = next.approvals.length !== model.approvals.length;
   model = { ...model, ...next };
-  if (changed.length === 0) return;
+  const aged = JSON.stringify(backupChoice(model)) !== choiceShown;
+  if (changed.length === 0 && !aged) return;
+  if (aged) drawBackupBand();
   drawSync();
   if (changed.includes("keyCheck")) drawKeyCheckBand();
   if (countChanged) drawTabs();
@@ -801,6 +807,11 @@ async function refresh() {
   if (more) notify(t("approvals.new"));
 }
 
+// The app does not answer: what was true a minute ago is not known to be true now, so the page does not say "done" any longer.
+function refreshFailed(err) {
+  if (dropSessionOn(err) || Date.now() - backupsReadAt < 2 * BACKUPS_MS) return;
+  takeBackups({ remote: null, backup: null });
+}
 // fromUnlock: right after the password was typed (D135 A4): a check that is due comes first, but never in place of an
 // approval link the person came to answer.
 async function start(fromUnlock = false) {
@@ -828,13 +839,13 @@ async function start(fromUnlock = false) {
   route();
   clearInterval(timer);
   timer = setInterval(() => {
-    if (!document.hidden) refresh().catch((err) => void dropSessionOn(err));
+    if (!document.hidden) refresh().catch(refreshFailed);
   }, POLL_MS);
 }
 
 // A tab that was hidden skipped its updates; it is brought up to date when it is shown again, not five seconds later.
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && session !== null && model.appState === "unlocked") refresh().catch((err) => void dropSessionOn(err));
+  if (!document.hidden && session !== null && model.appState === "unlocked") refresh().catch(refreshFailed);
 });
 
 async function boot() {
