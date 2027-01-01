@@ -419,6 +419,7 @@ describe("systemToolPath (A5)", () => {
   test("macOS tools are fixed absolute paths", () => {
     expect(systemToolPath("open", "darwin")).toBe("/usr/bin/open");
     expect(systemToolPath("launchctl", "darwin")).toBe("/bin/launchctl");
+    expect([systemToolPath("mount", "darwin"), systemToolPath("scutil", "darwin")]).toEqual(["/sbin/mount", "/usr/sbin/scutil"]);
     expect(() => systemToolPath("icacls", "darwin")).toThrow(KeyrefError);
   });
 

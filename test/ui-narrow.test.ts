@@ -1,8 +1,7 @@
 // Carried items 1 and 2: below 768 px the setup, unlock and initial key check screens show, and pressing the open menu item again
 // leaves the menu. In a real page: a fake DOM has no width. Also: a real press on the new screens, no width too narrow for them.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync } from "node:fs";
-import { CHROME, openAppPage, type AppPage } from "./helpers/app-page";
+import { openAppPage, type AppPage } from "./helpers/app-page";
 
 setDefaultTimeout(60_000);
 const SHOWN = `["tabs", "main", "detail"].filter((id) => document.getElementById(id).getClientRects().length > 0)`;
@@ -14,7 +13,7 @@ afterEach(async () => {
   page = null;
 });
 
-describe.skipIf(!existsSync(CHROME))("a narrow window", () => {
+describe("a narrow window", () => {
   test("390: the first setup shows, its key can be made, and nothing is wider than the window", async () => {
     page = await openAppPage({ state: "setup" });
     await page.size(390, 700);

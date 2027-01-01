@@ -7,15 +7,15 @@ import { en, ko } from "./helpers/ui-text";
 const { backupLine, buildBackupSettings, problemText, sizeText } = (await import(`../ui/backup-view.js?as-module`.toString())) as typeof import("../ui/backup-view.js");
 const page = usePage();
 const FOLDER = {
-  dir: "/Volumes/KEYS/keyref-backup", cloud: null, sameDisk: false, lastOkAt: "2026-12-30T05:10:00.000Z", lastFile: "keyref-backup-3fa9c1d2-7b21e0aa-20261230-051000Z.krbak",
+  dir: "/Volumes/KEYS/keyref-backup", cloud: false, cloudPlace: false, sameDisk: false, there: "file", diskChecked: true, changed: false, late: false, lastOkAt: "2026-12-30T05:10:00.000Z", lastFile: "keyref-backup-3fa9c1d2-7b21e0aa-20261230-051000Z.krbak",
   lastTriedAt: "2026-12-30T05:10:00.000Z", lastError: null as string | null, pendingSince: null as string | null, lastBytes: 84_000 as number | null,
 };
 const PLACES = [{ name: "KEYS", path: "/Volumes/KEYS", freeBytes: 14e9 }, { name: "Backup HD", path: "/Volumes/Backup HD", freeBytes: 412e9 }];
 const status = (folder: unknown = FOLDER, places: unknown = PLACES) => ({ folder, places, restorePending: false, recovered: null });
 const PASSWORD_BOX = ko("common.password_check");
 
-function open(backup: unknown, form: string | null = null, answers: Record<string, Answer> = {}, remote: unknown = { mode: "off" }) {
-  const s = screenDeps(answers, { remote, backup });
+function open(backup: unknown, form: string | null = null, answers: Record<string, Answer> = {}, remote: unknown = { mode: "off" }, sync: unknown = null) {
+  const s = screenDeps(answers, { remote, backup, sync });
   const view = buildBackupSettings({ ...s.deps, form }) as { node: FakeElement; update(): void };
   return { ...s, view, on: reader(view.node, s.fields) };
 }
@@ -48,7 +48,7 @@ describe("the state", () => {
     expect(on.text()).toContain("마지막으로 성공한 백업");
   });
   test("a cloud folder and one on the same disk are named", () => {
-    expect(open(status({ ...FOLDER, cloud: "icloud" })).on.text()).toContain(ko("backup.cloud"));
+    expect(open(status({ ...FOLDER, cloud: true, cloudPlace: true })).on.text()).toContain(ko("backup.cloud"));
     expect(open(status({ ...FOLDER, dir: "/Users/x/keyref-backup", sameDisk: true })).on.text()).toContain(ko("backup.same_disk"));
   });
   test("the line in the settings list, and a size in this language", () => {
@@ -64,6 +64,14 @@ describe("back up now", () => {
     await s.on.button("지금 백업").fire("click");
     expect(s.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["POST /web/backup/now", "GET /web/backup"]);
     expect([s.on.text().includes("new.krbak"), s.notices]).toEqual([true, [ko("backup.done")]]);
+  });
+  test("a try that leaves the state as it was says itself why nothing was made", async () => {
+    for (const [reason, there, words] of [["folder-missing", "away", ko("backup.error.folder-missing", { disk: "KEYS" })], ["no-answer", "unseen", ko("backup.error.no-answer")]] as const) {
+      const now = status({ ...FOLDER, there, lastError: reason === "folder-missing" ? reason : null });
+      const s = open(now, null, { "POST /web/backup/now": () => { throw new Refusal("unavailable", reason); }, "GET /web/backup": () => now });
+      await s.on.button("지금 백업").fire("click");
+      expect([reason, s.notices]).toEqual([reason, [words]]);
+    }
   });
   test("a failure shows in the state; while a cut restore is not undone the box says why, and the poll leaves it there", async () => {
     let why = new Refusal("unavailable", "no-space");
@@ -140,5 +148,5 @@ test("off: warns when nothing else is a backup, sends the password", async () =>
   s.on.input(PASSWORD_BOX).value = "pw";
   await s.on.submit();
   expect(s.calls[0]).toEqual({ method: "POST", path: "/web/backup/folder/off", body: { password: "pw" } });
-  expect(open(status(), "off", {}, { mode: "on" }).on.text()).not.toContain(ko("backup.off_none"));
+  expect(open(status(), "off", {}, { mode: "on" }, { problem: null, lastSyncedAt: new Date().toISOString(), lastSeenRemote: "a".repeat(40) }).on.text()).not.toContain(ko("backup.off_none"));
 });

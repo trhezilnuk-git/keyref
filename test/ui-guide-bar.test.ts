@@ -27,7 +27,8 @@ describe("the top bar", () => {
   test("takes its words, language and theme from the screen, again when either changes", () => {
     expect(app).toMatch(/getElementById\("guide"\)/);
     expect(app).toMatch(/shell\.guide/);
-    expect(app).toMatch(/guideAddress\(t\.lang, theme, "top"\)/);
+    expect(app).toMatch(/guideButton\.href = placeAddress\("top"\)/);
+    expect(app).toMatch(/placeAddress = \(place\) => guideAddress\(t\.lang, theme, place, osGuide\.os\(\)\)/); // D181: and the system that was picked
     const themeHandler = /themeGroup\.addEventListener\("click"[\s\S]*?\n  \}\);/.exec(app)?.[0] ?? "";
     expect(themeHandler).toContain("drawGuideLink()");
     expect(/function drawShell\(\) \{[\s\S]*?\n\}/.exec(app)?.[0]).toContain("drawGuideLink()");

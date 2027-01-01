@@ -2,35 +2,45 @@
 // goes when its cause is gone. Pure words and nodes; app.js reads the states and does what the buttons ask.
 const { whyStopped } = await import(`./remote.js${new URL(import.meta.url).search}`);
 const { problemText } = await import(`./backup-view.js${new URL(import.meta.url).search}`);
+const { backupChoice, PASSING } = await import(`./backup-choice.js${new URL(import.meta.url).search}`);
 
 const STALE_DAYS = 7;
 const DAY_MS = 86_400_000;
-// Nobody has to do anything about these: keyref tries again by itself, and the chip says it as before.
-const PASSING = ["offline", "bad-answer", "git-blocked"];
+// What the band about GitHub adds about the other backup, by its state.
+const FILES_TAIL = { done: "done", off: "off", unread: "unread", unseen: "unread", checking: "unread", uncheckable: "unread" };
 
+// Nobody has to do anything about the PASSING reasons: keyref tries again by itself, and the chip says it as before.
 const isStopped = (remote) => remote?.mode === "stopped" && !PASSING.includes(remote.reason);
 
 /**
  * The bands, the most urgent first: { kind, text, overdue, actions: [{ key, href | run }] }. A state that could not be read
  * (null) says nothing.
- * @param {{ t: any, remote: any, backup: any, now: number }} state
+ * @param {{ t: any, remote: any, backup: any, sync?: any, now: number }} state
  */
-export function alertsOf({ t, remote, backup, now }) {
+export function alertsOf({ t, remote, backup, sync, now }) {
+  const { github, files } = backupChoice({ remote, backup, sync }, now);
   const folder = backup?.folder ?? null;
   const open = { key: "alert.open_backup", href: "#/settings/backup" };
   const found = [];
   if (backup?.restorePending) found.push({ kind: "undo", overdue: true, text: t("alert.undo"), actions: [{ key: "alert.retry", run: "recover" }, { key: "alert.todo", href: "#/settings/restore" }] });
-  if (backup && !folder && remote?.mode === "off") {
+  if (github === "off" && files === "off") {
     found.push({ kind: "none", overdue: true, text: t("alert.none"), actions: [{ key: "alert.files_on", href: "#/settings/backup/folder" }, { key: "remote.turn_on", href: "#/settings/github/change" }] });
   }
-  if (isStopped(remote)) {
-    const alone = backup !== null && folder === null;
-    const asked = remote.reason === "ask";
-    const key = `alert.${asked ? "ask" : "stopped"}${alone ? "_alone" : ""}`;
-    const text = asked ? t(key, { account: remote.account ?? remote.repo.split("/")[0] }) : t(key, { why: whyStopped(t, remote) });
-    found.push({ kind: asked ? "ask" : "stopped", overdue: alone, text, actions: [{ key: asked ? "alert.answer" : "alert.why_and_todo", href: "#/settings/github" }] });
+  if (github === "off" && files === "same-disk") {
+    found.push({ kind: "same-disk", overdue: true, text: t("alert.same_disk"), actions: [{ key: "backup.change", href: "#/settings/backup/folder" }, { key: "remote.turn_on", href: "#/settings/github/change" }] });
   }
-  if (folder) {
+  if (isStopped(remote)) {
+    const tail = FILES_TAIL[files] ?? "weak";
+    const asked = remote.reason === "ask";
+    const said = asked ? t("alert.ask", { account: remote.account ?? remote.repo.split("/")[0] }) : t("alert.stopped", { why: whyStopped(t, remote) });
+    found.push({ kind: asked ? "ask" : "stopped", overdue: tail === "off" || tail === "weak", text: `${said} ${t(`alert.files.${tail}`)}`, actions: [{ key: asked ? "alert.answer" : "alert.why_and_todo", href: "#/settings/github" }] });
+  }
+  const gone = files === "no-folder" || files === "no-file";
+  if (gone) {
+    const act = files === "no-folder" ? { key: "backup.choose_again", href: "#/settings/backup/folder" } : { key: "backup.now", run: "backup" };
+    found.push({ kind: "gone", overdue: github !== "done", text: t(`alert.${files}`), actions: [act, open] });
+  }
+  if (folder && !gone) {
     const late = folder.pendingSince ? Math.floor((now - Date.parse(folder.pendingSince)) / DAY_MS) : 0;
     const why = folder.lastError ? problemText(t, folder) : "";
     // a disk that is not plugged in is no failure until it has been away for a week
@@ -57,11 +67,19 @@ export function buildAlertBands({ el, t, alerts, run }) {
     }))));
 }
 
-/** What the chip in the bar says in place of the sync state, or null: { text, kind, href }. */
-export function chipOf({ t, remote, backup }) {
+/**
+ * What the chip in the bar says in place of the sync state, or null: { text, kind, href }.
+ * @param {{ t: any, remote: any, backup: any, sync?: any }} state
+ */
+export function chipOf({ t, remote, backup, sync }) {
   if (backup?.restorePending) return { text: t("chip.undo"), kind: "problem", href: "#/settings/restore" };
+  const { github, files } = backupChoice({ remote, backup, sync });
+  if (remote?.mode === "off" && files === "done") return { text: t("chip.files"), kind: "synced", href: "#/settings/backup" };
+  if (remote?.mode === "off" && files === "checking") return { text: t("chip.checking"), kind: "pending", href: "#/settings/backup" };
+  if (remote?.mode === "off" && files === "uncheckable") return { text: t("chip.uncheckable"), kind: "off", href: "#/settings/backup" };
   if (remote?.mode === "off") return { text: t("chip.off"), kind: "off", href: "#/settings/github" };
   if (isStopped(remote)) return { text: t("chip.stopped"), kind: "problem", href: "#/settings/github" };
+  if (github === "old") return { text: t("chip.old"), kind: "pending", href: "#/settings/github" };
   return null;
 }
 

@@ -36,7 +36,7 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export type ToolName = "open" | "osascript" | "launchctl" | "ps" | "icacls" | "whoami" | "reg" | "rundll32" | "powershell" | "taskkill";
+export type ToolName = "open" | "osascript" | "launchctl" | "ps" | "diskutil" | "mount" | "scutil" | "icacls" | "whoami" | "reg" | "rundll32" | "powershell" | "taskkill";
 export type ToolResult = { code: number; stdout: string; stderr: string };
 export type RunTool = (
   tool: ToolName,
@@ -59,6 +59,9 @@ export function systemToolPath(
     if (tool === "osascript") return "/usr/bin/osascript";
     if (tool === "launchctl") return "/bin/launchctl";
     if (tool === "ps") return "/bin/ps";
+    if (tool === "diskutil") return "/usr/sbin/diskutil";
+    if (tool === "mount") return "/sbin/mount";
+    if (tool === "scutil") return "/usr/sbin/scutil";
   } else if (WINDOWS_TOOLS.has(tool)) {
     const root = systemRoot && DRIVE_ROOT_RE.test(systemRoot) ? systemRoot : "C:\\Windows";
     const system32 = win32.join(root, "System32");
@@ -330,7 +333,7 @@ const OWNER_QUERY =
   "$ErrorActionPreference='Stop'; [Console]::Out.Write([System.IO.Directory]::GetAccessControl($env:KEYREF_OWNER_PATH,'Owner').GetOwner([System.Security.Principal.SecurityIdentifier]).Value)";
 export const OWNER_QUERY_TIMEOUT_MS = 10_000;
 
-function powershellEnv(): Record<string, string | undefined> {
+export function powershellEnv(): Record<string, string | undefined> {
   return Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toLowerCase() !== "psmodulepath"));
 }
 

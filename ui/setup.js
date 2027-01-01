@@ -24,6 +24,7 @@ export function buildSetupView(deps) {
   const { el, t, field, secretInput, webdriverNotice, api, messageOf, places, printKeyCard, saveKeyCard, onDone } = deps;
   const clearCard = deps.clearCard ?? (() => {}); // G2: a card with the key in it is taken out of the page whenever this screen changes
   const guide = deps.guide ?? (() => null); // D150: guide(place) is a link that opens that place of the guide in a new window
+  const { osGuide } = deps; // D181: ui/os-guide.js
   const root = el("div", {});
   const say = (err) => setupMessage(err, messageOf, t);
   let step = "start"; // start, join, restore, key, retype: the language cannot be changed on the last two
@@ -128,7 +129,7 @@ export function buildSetupView(deps) {
   function restoreForm() {
     step = "restore";
     const box = errorBox();
-    put(...buildEmptyRestore({ el, t, field, secretInput, api, messageOf, passwords: passwordFields(box), errorBox: box, onDone: (reply) => onDone(reply, null), onBack: startNew, guide }).nodes);
+    put(...buildEmptyRestore({ el, t, field, secretInput, api, messageOf, passwords: passwordFields(box), errorBox: box, onDone: (reply) => onDone(reply, null), onBack: startNew, guide, osGuide }).nodes);
   }
 
   // ---- a new vault: show the key once, then ask for it again ----
@@ -257,7 +258,7 @@ export function buildSetupView(deps) {
     buttons.hidden = gateNote.hidden = state.kind === "refused"; // the reason has its own three buttons
   }
   let card = null;
-  card = buildAddressCard({ el, t, field, api, messageOf, guide, onChange: () => card && followAddress(), onLocal: makeVault });
+  card = buildAddressCard({ el, t, field, api, messageOf, guide, osGuide, onChange: () => card && followAddress(), onLocal: makeVault });
 
   function startNew() {
     step = "start";

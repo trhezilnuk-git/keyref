@@ -177,11 +177,15 @@ export function buildMenu({ el, t, active, count }) {
 /** Text with `commands` in it, as nodes. */
 export const withCode = (el, text) => text.split("`").map((part, i) => (i % 2 === 1 ? el("code", {}, part) : part)).filter((part) => part !== "");
 
+// A row that can be picked: an option of a list, or a row of the table of keys. The head of the table has no aria-selected.
+const ROW = "[aria-selected]";
+const OPEN_ROW = '[aria-selected="true"]';
+
 // Arrow keys move only while focus is in that list. Enter picks the row.
 export function bindListKeys(list, onPick) {
   list.addEventListener("keydown", (event) => {
-    const rows = [...list.querySelectorAll('[role="option"]')];
-    const at = rows.indexOf(document.activeElement?.closest?.('[role="option"]') ?? document.activeElement);
+    const rows = [...list.querySelectorAll(ROW)];
+    const at = rows.indexOf(document.activeElement?.closest?.(ROW) ?? document.activeElement);
     if (at < 0 && event.key !== "Home" && event.key !== "End") return;
     const go = (index) => {
       event.preventDefault();
@@ -202,13 +206,13 @@ export function bindListKeys(list, onPick) {
 // Item 7: a press on a row builds the list again. Its place is kept: how far it was scrolled, and the row that had the focus (or was
 // open) gets the focus back, so the list does not jump to the top and the focus does not go to the heading.
 export function listPlace(main, active, top) {
-  const row = active?.closest?.('[role="option"]') ?? main.querySelector('[role="option"][aria-selected="true"]');
+  const row = active?.closest?.(ROW) ?? main.querySelector(OPEN_ROW);
   return { top, rowId: row?.id || null };
 }
 // On the list that was just built. The open row, else the row of the place, gets the focus; false when there is none.
 export function restorePlace(main, place, doc) {
   main.scrollTop = place.top;
-  const row = main.querySelector('[role="option"][aria-selected="true"]') ?? (place.rowId ? doc.getElementById(place.rowId) : null);
+  const row = main.querySelector(OPEN_ROW) ?? (place.rowId ? doc.getElementById(place.rowId) : null);
   const target = row?.querySelector?.("button, a") ?? row;
   if (!target) return false;
   target.focus({ preventScroll: true });

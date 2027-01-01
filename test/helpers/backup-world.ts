@@ -5,7 +5,9 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createBackup, type BackupDeps } from "../../src/backup";
+import { putOnDisk } from "../../src/backup-file";
 import type { Place } from "../../src/backup-folder";
+import { createLook, sharesDrive, type DeviceOf } from "../../src/backup-place";
 import { createCore, noSync, type Core } from "../../src/core";
 import { sealCheck, type Keys } from "../../src/crypto";
 import { createLocalGit, type GitRunner } from "../../src/git-tools";
@@ -43,7 +45,9 @@ export type ComputerOptions = {
   unlock?: boolean;
   start?: number;
 };
-export type BackupWorld = { root: string; places: Place[]; computer(name: string, opts?: ComputerOptions): Promise<Computer>; dispose(): Promise<void> };
+// disks.deviceOf: which disk a path is on, for a test that needs two; bus: how diskutil says the second one is connected; the others stand in for a disk that does not answer.
+export type Disks = { deviceOf?: DeviceOf; look?: BackupDeps["look"]; bus?: string; sharesDrive?: BackupDeps["sharesDrive"]; places?: BackupDeps["places"]; put?: BackupDeps["put"] };
+export type BackupWorld = { root: string; places: Place[]; disks: Disks; computer(name: string, opts?: ComputerOptions): Promise<Computer>; dispose(): Promise<void> };
 
 export const ref = (name: string): string => `keyref://svc/${name}?mcp=keyref`;
 
@@ -63,6 +67,7 @@ export async function makeBackupWorld(fx: Fixture): Promise<BackupWorld> {
   mkdirSync(join(root, "user"));
   const env = { HOME: join(root, "user"), PATH: process.env.PATH };
   const places: Place[] = [];
+  const disks: Disks = {};
   const plain = createLocalGit({ env });
   const closers: (() => Promise<void>)[] = [];
   let written = 0;
@@ -114,7 +119,21 @@ export async function makeBackupWorld(fx: Fixture): Promise<BackupWorld> {
     });
     setup.use(createSetup({ home, git: localGit, core, computerName: async () => `Mac ${name}` }));
     const shared = { home, vaultDir: dir, git: localGit, core, sync: () => sync, now: clock.now, places: async () => places, log: () => {} } satisfies Partial<BackupDeps & RestoreDeps>;
-    const backup = createBackup({ ...shared, userHome: join(root, "user") });
+    const userHome = join(root, "user");
+    const backup = createBackup({
+      ...shared,
+      userHome,
+      look: (folder) => (disks.look ?? createLook({ home, userHome, env: {}, ...(disks.deviceOf ? { deviceOf: disks.deviceOf } : {}) }))(folder),
+      places: () => (disks.places ?? shared.places)(),
+      put: (...given) => (disks.put ?? putOnDisk)(...given),
+      sharesDrive: (dir) =>
+        disks.sharesDrive?.(dir) ??
+        sharesDrive({
+          dir, home, platform: "darwin", ...(disks.deviceOf ? { deviceOf: disks.deviceOf } : {}),
+          run: async () => ({ code: 0, stderr: "", stdout: `<key>BusProtocol</key><string>${disks.bus ?? "USB"}</string><key>RemovableMediaOrExternalDevice</key><true/>` }),
+        }),
+      waits: { status: 200, make: 400 },
+    });
     const restore = createRestore({ ...shared, freeBytes: async () => free.bytes });
     sync = createSync({
       vaultDir: dir,
@@ -159,6 +178,7 @@ export async function makeBackupWorld(fx: Fixture): Promise<BackupWorld> {
   return {
     root,
     places,
+    disks,
     computer,
     dispose: async () => {
       await Promise.all(closers.splice(0).map((close) => close()));

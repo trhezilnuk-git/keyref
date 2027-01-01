@@ -1,5 +1,5 @@
 // The screen's words on Windows: the install command, the folder and the file manager are those of Windows, in both languages.
-// On a Mac the screen shows the text files as they are.
+// On a Mac the screen shows the text files as they are. The pick of the other system: test/ui-os-guide.test.ts.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,7 +15,10 @@ const LANGS = ["ko", "en"] as const;
 const all = (dict: Dict): string => Object.values(dict).flat().join("\n");
 const windows = (lang: "ko" | "en"): Dict => i18n.windowsText(FILES[lang].mac, FILES[lang].words);
 const INSTALL = "powershell -ExecutionPolicy Bypass -File install.ps1";
-const CHANGED = ["help.topic.update", "help.topic.new-computer", "help.topic.forgot", "keycheck.lost_steps", "setup.error.unavailable", "remote.reason.cannot-check", "backup.path_hint", "restore.path_hint"];
+const CHANGED = ["help.topic.update", "help.topic.new-computer", "help.topic.forgot", "keycheck.lost_steps", "setup.error.unavailable", "remote.reason.cannot-check", "backup.path_hint", "restore.path_hint",
+  // the word for the window where commands go, and what a whole path starts with
+  "access.lede", "access.other_browser", "access.hint", "projects.hint", "sync.help.auth", "help.topic.connect", "start.connect_body", "setup.key_once_body",
+  ...["not-owner", "public", "fork", "account-changed"].map((r) => `remote.reason.${r}`), "backup.folder.not-absolute", "restore.error.not-absolute"];
 
 describe("the screen's words on Windows", () => {
   test.each([
@@ -30,13 +33,14 @@ describe("the screen's words on Windows", () => {
 
   test("the page picks by the browser it runs in, and hands the text files on as they are on a Mac", () => {
     const app = readFileSync(join(import.meta.dir, "../ui/app.js"), "utf8");
-    expect(app).toContain("isWindows(navigator.userAgent) ? { ko: windowsText(KO, KO_WINDOWS), en: windowsText(EN, EN_WINDOWS) } : { ko: KO, en: EN }");
+    expect(app).toContain("const DICTS = { mac: { ko: KO, en: EN }, windows: { ko: windowsText(KO, KO_WINDOWS), en: windowsText(EN, EN_WINDOWS) } };");
+    expect(app).toContain("t = makeText(DICTS[OWN_OS][lang], lang)");
   });
 
   test("on Windows no word of a Mac is left, and on a Mac there is none of Windows", () => {
     for (const lang of LANGS) {
-      expect([lang, all(windows(lang)).match(/install\.sh|\bbash\b|Finder|[⌘⌥]|Library\/|\bMac\b|\bTrash\b/g)]).toEqual([lang, null]);
-      expect([lang, all(FILES[lang].mac).match(/install\.ps1|powershell|탐색기|Explorer|Recycle Bin|LOCALAPPDATA/gi)]).toEqual([lang, null]);
+      expect([lang, all(windows(lang)).match(/install\.sh|\bbash\b|Finder|[⌘⌥]|Library\/|\bMac\b|\bTrash\b|터미널|[Tt]erminal|\/Volumes/g)]).toEqual([lang, null]);
+      expect([lang, all(FILES[lang].mac).match(/install\.ps1|powershell|탐색기|Explorer|Recycle Bin|LOCALAPPDATA|\b[A-Z]:\\/gi)]).toEqual([lang, null]);
     }
   });
 

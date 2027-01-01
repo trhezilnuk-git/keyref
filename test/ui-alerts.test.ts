@@ -10,7 +10,7 @@ const { alertsOf, buildAlertBands, buildBlockedBox, chipOf } = (await import(`..
 const { buildKeysView } = (await import(`../ui/keys-view.js?as-module`.toString())) as typeof import("../ui/keys-view.js");
 const NOW = Date.parse("2026-12-30T12:00:00.000Z");
 const daysAgo = (n: number): string => new Date(NOW - n * 86_400_000).toISOString();
-const FOLDER = { dir: "/Volumes/KEYS/keyref-backup", lastOkAt: daysAgo(1), lastError: null as string | null, pendingSince: null as string | null };
+const FOLDER = { dir: "/Volumes/KEYS/keyref-backup", there: "file", diskChecked: true, lastOkAt: daysAgo(1), lastError: null as string | null, pendingSince: null as string | null };
 const backup = (folder: unknown, restorePending = false) => ({ folder, places: [], restorePending });
 const ON = { mode: "on", repo: "octo-fake/vault-fake", account: "octo-fake", reason: null };
 const stopped = (reason: string) => ({ ...ON, mode: "stopped", reason });
@@ -55,7 +55,10 @@ describe("which band", () => {
 });
 
 test("the chip: only here, sending stopped, saving stopped, or the sync state as before", () => {
-  expect(chipOf({ t: ko, remote: { mode: "off" }, backup: backup(FOLDER) })).toEqual({ text: ko("chip.off"), kind: "off", href: "#/settings/github" });
+  expect(chipOf({ t: ko, remote: { mode: "off" }, backup: backup(null) })).toEqual({ text: ko("chip.off"), kind: "off", href: "#/settings/github" });
+  // D180: a file backup that works is not "only on this computer"; one on the same disk is
+  expect(chipOf({ t: ko, remote: { mode: "off" }, backup: backup(FOLDER) })).toEqual({ text: ko("chip.files"), kind: "synced", href: "#/settings/backup" });
+  expect(chipOf({ t: ko, remote: { mode: "off" }, backup: backup({ ...FOLDER, sameDisk: true }) })?.text).toBe(ko("chip.off"));
   expect(chipOf({ t: ko, remote: stopped("public"), backup: null })?.text).toBe(ko("chip.stopped"));
   expect(chipOf({ t: ko, remote: { mode: "off" }, backup: backup(null, true) })).toMatchObject({ text: ko("chip.undo"), kind: "problem", href: "#/settings/restore" });
   expect(chipOf({ t: ko, remote: ON, backup: backup(null) })).toBeNull();

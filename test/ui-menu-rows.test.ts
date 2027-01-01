@@ -33,7 +33,7 @@ function deps(extra: Record<string, unknown> = {}) {
   };
 }
 function checkRows(menu: string, node: FakeElement, selected: string): void {
-  const rows = node.all().filter((n) => n.tag === "li" && n.props.role === "option");
+  const rows = node.all().filter((n) => (n.tag === "li" && n.props.role === "option") || (n.tag === "tr" && n.props.role === "row" && n.props.id));
   expect([menu, rows.length > 1]).toEqual([menu, true]); // there at once, not after an answer
   expect([menu, new Set(rows.map((r) => r.props.id)).size]).toEqual([menu, rows.length]);
   for (const r of rows) expect([menu, r.all().some((n) => n.tag === "button" || n.tag === "a")]).toEqual([menu, true]); // something to focus

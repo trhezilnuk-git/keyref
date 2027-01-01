@@ -1,6 +1,7 @@
 // keyref: settings, file backup (design 5.8, screens SCR-004 and 005). The server writes one locked file into the folder the person
 // chose and reads it again before it counts as a backup. A folder is only changed with the password.
 const { buildPanel, withCode } = await import(`./shell.js${new URL(import.meta.url).search}`);
+const { backupChoice, choiceNote } = await import(`./backup-choice.js${new URL(import.meta.url).search}`);
 
 const HOLD = Symbol("the panel stays open"); // thrown by onSubmit when the panel already says what is missing
 const DISK_RE = /^\/Volumes\/([^/]+)/;
@@ -25,12 +26,24 @@ export function problemText(t, folder) {
   return t.has(`backup.error.${folder.lastError}`) ? t(`backup.error.${folder.lastError}`) : t("backup.error.write-failed");
 }
 
+const LINE = {
+  unread: "settings.unread", off: "settings.backup_none", failed: "backup.bad", waiting: "backup.first", "same-disk": "settings.backup_same_disk", "no-folder": "settings.backup_gone",
+  "no-file": "settings.backup_gone", away: "settings.backup_away", late: "settings.backup_late", unseen: "settings.backup_unseen", checking: "settings.backup_checking",
+  uncheckable: "settings.backup_uncheckable",
+};
+const DONE_LINE = { unplugged: "settings.backup_unplugged", cloud: "settings.backup_cloud", disk: "settings.backup_ok" };
+const BADGE = {
+  done: ["badge ok", "backup.ok"], failed: ["badge bad", "backup.bad"], waiting: ["badge", "backup.first"], "same-disk": ["badge", "backup.ok"], "no-folder": ["badge bad", "backup.gone"],
+  "no-file": ["badge bad", "backup.gone"], away: ["badge", "backup.away"], late: ["badge", "backup.late"], unseen: ["badge", "backup.unseen"], checking: ["badge", "backup.checking"],
+  uncheckable: ["badge", "backup.uncheckable"],
+};
+// What "done" rests on: the disk was there last time, a cloud gets the file, or the file is on a disk that is plugged in.
+const doneKind = (folder) => (folder.there === "away" ? "unplugged" : folder.sameDisk && folder.cloudPlace ? "cloud" : "disk");
+
 /** The line under "File backup" in the settings list. */
 export function backupLine(t, backup) {
-  if (!backup) return t("settings.unread");
-  if (!backup.folder) return t("settings.backup_none");
-  if (backup.folder.lastError) return t("backup.bad");
-  return backup.folder.lastOkAt ? t("settings.backup_ok", { when: t.date(backup.folder.lastOkAt) }) : t("backup.first");
+  const state = backupChoice({ backup }).files;
+  return state === "done" ? t(DONE_LINE[doneKind(backup.folder)], { when: t.date(backup.folder.lastOkAt) }) : t(LINE[state], { when: t.date(backup?.folder?.lastOkAt) });
 }
 
 /**
@@ -38,11 +51,15 @@ export function backupLine(t, backup) {
  * @param {Record<string, any>} deps
  */
 export function buildBackupSettings(deps) {
-  const { el, t, field, accountName, nextFieldId, api, messageOf, dropSessionOn, saveBlocked, notify, readBackup, guide = () => null, form = null } = deps;
+  const { el, t, field, accountName, nextFieldId, api, messageOf, dropSessionOn, saveBlocked, notify, readBackup, guide = () => null, osGuide = (render) => render(t), form = null } = deps;
   const go = (hash) => { location.hash = hash; };
   const back = () => go("#/settings/backup");
   const slot = el("div", {});
   const status = () => deps.model.backup ?? null;
+  const choice = () => backupChoice(deps.model);
+  // one backup works already: this page asks for nothing, so no warning colour and no main button
+  const enough = () => choice().github === "done";
+  const mainButton = () => (enough() ? "btn" : "btn primary");
   const panel = (opts) => buildPanel({ el, t, field, accountName, nextFieldId, messageOf, saveBlocked, ...opts, onCancel: back, onError: (err) => err === HOLD || dropSessionOn(err) || opts.onError?.(err) === true }).form;
   const link = (hash, key, kind = "btn") => el("a", { class: kind, href: hash }, t(key));
 
@@ -58,7 +75,9 @@ export function buildBackupSettings(deps) {
       said.textContent = text;
       said.hidden = false;
     };
-    const other = el("div", {}, field(t("backup.path"), path, t("backup.path_hint")));
+    const HINT = "backup-path-hint";
+    path.setAttribute("aria-describedby", HINT);
+    const other = el("div", { class: "other-folder" }, field(t("backup.path"), path), osGuide((said) => el("p", { class: "hint", id: HINT }, said("backup.path_hint"))));
     // another folder: what was said about the last one goes
     const changed = () => {
       other.hidden = !choices.at(-1).input.checked;
@@ -79,7 +98,7 @@ export function buildBackupSettings(deps) {
     return panel({
       title: t("backup.choose"),
       intro: [el("p", {}, withCode(el, t("backup.form_lede")))],
-      fields: [el("fieldset", { class: "places" }, el("legend", {}, t("backup.where")), places.length === 0 ? el("p", { class: "hint" }, t("backup.no_disks")) : null, choices.map((c) => c.node), other), said, cloud],
+      fields: [el("fieldset", { class: "places" }, el("legend", {}, t("backup.where")), el("p", { class: "hint" }, t(places.length === 0 ? "backup.no_disks" : "backup.pick_disk")), choices.map((c) => c.node), other), said, cloud],
       confirm: t("backup.confirm"),
       onError: (err) => {
         if (err?.reason === "cloud") {
@@ -115,7 +134,7 @@ export function buildBackupSettings(deps) {
 
   // ---- off ----
   function offPanel() {
-    const alone = deps.model.remote?.mode !== "on";
+    const alone = !enough();
     return panel({
       title: t("backup.turn_off"),
       intro: [el("p", {}, t("backup.off_lede")), alone ? el("div", { class: "notice warn" }, el("strong", {}, t("backup.off_none")), el("p", {}, t("backup.off_none_body"))) : null],
@@ -144,27 +163,35 @@ export function buildBackupSettings(deps) {
   function noFolder() {
     return [
       el("p", { class: "lede" }, t("backup.lede")), guide("backup"),
-      el("div", { class: "notice warn" }, el("strong", {}, t("backup.none")), el("p", {}, t("backup.none_body"))),
-      el("div", { class: "actions" }, link("#/settings/restore", "restore.title"), link("#/settings/backup/folder", "backup.choose", "btn primary")),
+      el("div", { class: enough() ? "notice" : "notice warn" }, el("strong", {}, t("backup.none")), el("p", {}, t("backup.none_body"))),
+      el("div", { class: "actions" }, link("#/settings/restore", "restore.title"), link("#/settings/backup/folder", "backup.choose", mainButton())),
     ];
   }
   function facts(folder) {
-    const state = folder.lastError ? ["badge bad", "backup.bad"] : folder.lastOkAt ? ["badge ok", "backup.ok"] : ["badge", "backup.first"];
-    const kind = folder.cloud ? "backup.cloud" : folder.sameDisk ? "backup.same_disk" : diskOf(folder.dir) ? "backup.external" : null;
+    const state = choice().files;
+    const [look, word] = BADGE[state];
+    const failed = state === "failed";
+    const made = state === "done" || state === "same-disk";
+    const gone = state === "no-folder" || state === "no-file";
+    const kind = folder.cloudPlace ? "backup.cloud" : folder.sameDisk ? "backup.same_disk" : diskOf(folder.dir) ? "backup.external" : null;
+    const hint = (key) => el("p", { class: "hint" }, t(key));
     const row = (key, ...what) => [el("dt", {}, t(key)), el("dd", {}, ...what)];
     return el("dl", { class: "facts" },
-      row("backup.status", el("span", { class: state[0] }, t(state[1])), folder.lastError ? null : folder.lastOkAt ? ` ${t.date(folder.lastOkAt)}` : null,
-        folder.lastError ? el("p", { class: "error" }, problemText(t, folder)) : null,
-        folder.lastError ? el("p", { class: "hint" }, folder.lastOkAt ? t("backup.last_ok", { when: t.date(folder.lastOkAt) }) : t("backup.never")) : null,
-        folder.pendingSince && !folder.lastError ? el("p", { class: "hint" }, t("backup.pending")) : null),
+      row("backup.status", el("span", { class: look }, t(word)), made ? ` ${t.date(folder.lastOkAt)}` : null,
+        failed ? el("p", { class: "error" }, problemText(t, folder)) : null,
+        made || state === "waiting" ? null : el("p", { class: "hint" }, folder.lastOkAt ? t("backup.last_ok", { when: t.date(folder.lastOkAt) }) : t("backup.never")),
+        state === "done" && folder.there === "away" ? hint("backup.unplugged") : null,
+        folder.pendingSince && (made || state === "waiting") ? hint("backup.pending") : null),
       row("backup.auto", t("backup.auto_body")),
-      row("backup.folder", el("span", { class: "ident" }, folder.dir), " ", kind ? el("span", { class: folder.cloud ? "badge warn" : "badge" }, t(kind)) : null),
-      folder.lastFile ? row("backup.last_file", el("span", { class: "ident" }, folder.lastFile), folder.lastBytes ? ` · ${sizeText(t, folder.lastBytes)}` : "", ` · ${t("backup.keeps")}`) : null);
+      row("backup.folder", el("span", { class: "ident" }, folder.dir), " ", kind ? el("span", { class: folder.cloudPlace ? "badge warn" : "badge" }, t(kind)) : null,
+        folder.cloudPlace ? hint("backup.cloud_unknown") : folder.cloud && folder.sameDisk ? hint("backup.cloud_guess") : null),
+      folder.lastFile && !gone ? row("backup.last_file", el("span", { class: "ident" }, folder.lastFile), folder.lastBytes ? ` · ${sizeText(t, folder.lastBytes)}` : "", ` · ${t("backup.keeps")}`) : null);
   }
   function withFolder(folder) {
     const said = el("p", { class: "error", role: "alert", hidden: true });
     const blocked = el("div", {});
-    const now = el("button", { type: "button", class: "btn primary", "data-fk": "backup-now", on: { click: async () => {
+    const lost = choice().files === "no-folder"; // a backup has nowhere to go: the folder comes first
+    const now = el("button", { type: "button", class: lost ? "btn" : mainButton(), "data-fk": "backup-now", on: { click: async () => {
       now.disabled = true;
       now.textContent = t("backup.running");
       said.hidden = true;
@@ -175,10 +202,10 @@ export function buildBackupSettings(deps) {
         if (dropSessionOn(err)) return;
         const box = saveBlocked?.(err) ?? null;
         if (box) blocked.replaceChildren(box);
-        else if (!t.has(`backup.error.${err?.reason}`)) { // the status above already says the known ones
+        else if (!t.has(`backup.error.${err?.reason}`)) {
           said.textContent = messageOf(err);
           said.hidden = false;
-        }
+        } else if (!["failed", "no-folder"].includes(choice().files)) notify(problemText(t, { ...folder, lastError: err.reason }), "bad"); // else the status above says it
       } finally {
         now.disabled = false;
         now.textContent = t("backup.now");
@@ -187,28 +214,29 @@ export function buildBackupSettings(deps) {
     } } }, t("backup.now"));
     return [
       el("p", { class: "lede" }, t("backup.lede")), guide("backup"), blocked, facts(folder), said,
-      el("div", { class: "actions" }, now, link("#/settings/backup/folder", "backup.change"), link("#/settings/restore", "backup.restore_from"), link("#/settings/backup/off", "backup.turn_off")),
+      el("div", { class: "actions" }, now, link("#/settings/backup/folder", lost ? "backup.choose_again" : "backup.change", lost ? mainButton() : "btn"), link("#/settings/restore", "backup.restore_from"), link("#/settings/backup/off", "backup.turn_off")),
       el("p", { class: "hint" }, t("backup.now_hint")),
       el("div", { class: "notice warn" }, el("strong", {}, t("backup.key_apart")), el("p", {}, t("backup.key_apart_body"))),
       el("div", { class: "notice" }, el("strong", {}, t("backup.inside")), el("p", {}, t("backup.inside_body")), el("p", {}, withCode(el, t("backup.not_inside")))),
     ];
   }
 
+  const state = () => JSON.stringify([status(), choice()]);
   let shown = "";
   function draw() {
     const now = status();
-    shown = JSON.stringify(now);
+    shown = state();
     if (now === null) return slot.replaceChildren(el("h2", {}, t("backup.title")), el("p", { class: "error" }, t("backup.unread")));
     if (form === "folder") return slot.replaceChildren(folderPanel());
     if (form === "off" && now.folder) return slot.replaceChildren(offPanel());
     const kept = document.activeElement?.dataset?.fk;
-    slot.replaceChildren(el("h2", {}, t("backup.title")), ...(now.folder ? withFolder(now.folder) : noFolder()).filter(Boolean));
+    slot.replaceChildren(el("h2", {}, t("backup.title")), choiceNote({ el, t, choice: choice(), side: "files" }), ...(now.folder ? withFolder(now.folder) : noFolder()).filter(Boolean));
     if (kept) slot.querySelector(`[data-fk="${kept}"]`)?.focus();
   }
   // A panel holds a password: it stays, whatever the poll brings. So does the box that says why nothing was saved.
   function update() {
     if (slot.querySelector("form.panel") || slot.querySelector(".save-blocked") || slot.querySelector("[data-fk=\"backup-now\"]")?.disabled) return;
-    if (JSON.stringify(status()) !== shown) draw();
+    if (state() !== shown) draw();
   }
   draw();
   return { node: slot, update };

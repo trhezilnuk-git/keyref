@@ -208,7 +208,7 @@ describe("off, and asking again", () => {
     await s.on.submit();
     expect(s.calls).toEqual([{ method: "POST", path: "/web/remote/off", body: { password: "pw" } }]);
     expect(s.deps.model.remote).toEqual(OFF);
-    const files = open(ON, "off", {}, { backup: { folder: { dir: "/Volumes/KEYS/keyref-backup" } } });
+    const files = open(ON, "off", {}, { backup: { folder: { dir: "/Volumes/KEYS/keyref-backup", lastOkAt: ON.checkedAt, lastError: null, sameDisk: false, there: "file", diskChecked: true, changed: false } } });
     expect(files.on.text()).toContain("/Volumes/KEYS/keyref-backup");
   });
   test("ask: the question has the focus, the tick is needed, and the number of the account comes from a new check", async () => {

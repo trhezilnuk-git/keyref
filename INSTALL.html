@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <title>keyref 가이드</title>
 <script>
-/* 화면이 그려지기 전에 언어와 밝기를 정한다. 순서: 주소의 ?lang= ?theme= → 이 브라우저에 저장된 값 → 브라우저 언어. 저장소를 쓸 수 없는 상자 안에서도 오류 없이 돈다. */
+/* 화면이 그려지기 전에 언어와 밝기, Mac·Windows 설명을 정한다. 순서: 주소의 ?lang= ?theme= ?os= → 이 브라우저에 저장된 값 → 브라우저 언어와 이 컴퓨터의 시스템. 저장소를 쓸 수 없는 상자 안에서도 오류 없이 돈다. */
 (function () {
   var d = document.documentElement;
   function stored(key) { try { return window.localStorage.getItem(key); } catch (e) { return null; } }
@@ -22,7 +22,11 @@
   var theme = param("theme");
   if (theme === "system") theme = "auto"; /* the app says system for the device setting (/guide?theme=system) */
   if (theme !== "light" && theme !== "dark" && theme !== "auto") theme = stored("keyref-guide-theme");
+  var os = param("os"), isOs = function (v) { return v === "mac" || v === "windows"; };
+  if (!isOs(os)) os = stored("keyref-guide-os");
+  if (!isOs(os)) os = /Windows/.test(navigator.userAgent) ? "windows" : "mac";
   d.className += " js";
+  d.setAttribute("data-pick-os", os);
   d.setAttribute("lang", lang);
   d.setAttribute("data-lang", lang);
   if (theme === "light" || theme === "dark") d.setAttribute("data-theme", theme);
@@ -297,11 +301,26 @@ html:not(.js) .item { border-top: 1px solid var(--line); }
 .pager .btn { flex: none; white-space: nowrap; }
 .pager .btn[disabled] { opacity: .45; cursor: default; }
 
+/* Mac과 Windows에서 글이 다른 자리(D181). 화면에서는 고른 쪽만, 스크립트가 없을 때와 인쇄에서는 둘 다 이름과 함께 보인다. */
+.os-pick { margin: 0 0 1rem; }
+.os-other { font-size: .9rem; color: var(--muted); margin: .35rem 0 0; }
+.os-other:empty { display: none; }
+[data-os]::before { display: block; margin: .6rem 0 .3rem; font-weight: 700; }
+[data-os="mac"]::before { content: "Mac"; }
+[data-os="windows"]::before { content: "Windows"; }
+span[data-os]::before { display: inline; margin: 0; font-weight: inherit; }
+span[data-os="mac"]::before { content: "Mac "; }
+span[data-os="windows"]::before { content: " / Windows "; }
+@media screen {
+  .js[data-pick-os="mac"] [data-os="windows"], .js[data-pick-os="windows"] [data-os="mac"] { display: none !important; }
+  .js [data-os="mac"]::before, .js [data-os="windows"]::before { content: none; }
+}
+
 /* 인쇄: 고른 언어만. */
 @media print {
   :root, :root[data-theme="dark"], :root:not([data-theme="light"]) { --bg: #fff; --surface: #fff; --raised: #fff; --soft: #fff; --ink: #000; --muted: #333; --line: #999; --line-strong: #555; --code-bg: #fff; --accent: #000; --accent-ink: #fff; --link: #000; --warn-bg: #fff; --warn-ink: #000; --warn-line: #000; --danger: #000; --danger-soft: #fff; --ok: #000; --ok-soft: #fff; --mark: #fff; --mark-ink: #000; color-scheme: light; }
   body { font-size: 11pt; }
-  .kr-bar, .lang-note, .toc, .skip, .btn, .copy-note, .results, .sitbar, .pager, .detail, .entry-link { display: none !important; }
+  .kr-bar, .lang-note, .toc, .skip, .btn, .copy-note, .results, .sitbar, .pager, .detail, .entry-link, .os-pick { display: none !important; }
   main > section, .js main > section, .js .entry .item { display: block !important; }
   .js main > section { padding: 1.5rem 0 0; border-top: 1px solid var(--line); }
   body { padding-bottom: 0 !important; }
@@ -332,7 +351,7 @@ html:not(.js) .item { border-top: 1px solid var(--line); }
     <ol>
       <li><a href="#s-top"><span class="toc-t">시작</span><span class="toc-c" data-sec="s-top">1</span><span class="sr">개 항목</span></a></li>
       <li><a href="#s-download"><span class="toc-t">1. 받기</span><span class="toc-c" data-sec="s-download">1</span><span class="sr">개 항목</span></a></li>
-      <li><a href="#s-install"><span class="toc-t">2. 설치</span><span class="toc-c" data-sec="s-install">2</span><span class="sr">개 항목</span></a></li>
+      <li><a href="#s-install"><span class="toc-t">2. 설치</span><span class="toc-c" data-sec="s-install">1</span><span class="sr">개 항목</span></a></li>
       <li><a href="#s-key"><span class="toc-t">3. 첫 설정</span><span class="toc-c" data-sec="s-key">4</span><span class="sr">개 항목</span></a></li>
       <li><a href="#s-add"><span class="toc-t">4. 키 등록</span><span class="toc-c" data-sec="s-add">1</span><span class="sr">개 항목</span></a></li>
       <li><a href="#s-use"><span class="toc-t">5. AI에 연결해 쓰기</span><span class="toc-c" data-sec="s-use">5</span><span class="sr">개 항목</span></a></li>
@@ -348,7 +367,7 @@ html:not(.js) .item { border-top: 1px solid var(--line); }
     <ol>
       <li><a href="#s-top"><span class="toc-t">Start</span><span class="toc-c" data-sec="s-top">1</span><span class="sr"> items</span></a></li>
       <li><a href="#s-download"><span class="toc-t">1. Get keyref</span><span class="toc-c" data-sec="s-download">1</span><span class="sr"> items</span></a></li>
-      <li><a href="#s-install"><span class="toc-t">2. Install</span><span class="toc-c" data-sec="s-install">2</span><span class="sr"> items</span></a></li>
+      <li><a href="#s-install"><span class="toc-t">2. Install</span><span class="toc-c" data-sec="s-install">1</span><span class="sr"> items</span></a></li>
       <li><a href="#s-key"><span class="toc-t">3. First setup</span><span class="toc-c" data-sec="s-key">4</span><span class="sr"> items</span></a></li>
       <li><a href="#s-add"><span class="toc-t">4. Add a key</span><span class="toc-c" data-sec="s-add">1</span><span class="sr"> items</span></a></li>
       <li><a href="#s-use"><span class="toc-t">5. Use it with your AI</span><span class="toc-c" data-sec="s-use">5</span><span class="sr"> items</span></a></li>
@@ -369,7 +388,7 @@ html:not(.js) .item { border-top: 1px solid var(--line); }
   <h1>keyref</h1>
   <p class="lede">keyref는 AI에게 API 키와 비밀번호를 보여 주지 않고 일을 시키는 Mac과 Windows 앱입니다.</p>
   <p class="follow"><button class="btn primary js-follow-first" type="button">처음 설치 따라가기</button></p>
-  <p class="applink">이미 설치했다면 <a href="http://127.0.0.1:47653/" target="_blank" rel="noopener noreferrer">keyref 화면</a>을 열거나 터미널에서 <code>keyref open</code>을 실행합니다.</p>
+  <p class="applink">이미 설치했다면 <a href="http://127.0.0.1:47653/" target="_blank" rel="noopener noreferrer">keyref 화면</a>을 열거나 <code>keyref open</code>을 실행합니다.</p>
   </header>
   <ol class="entries">
   <li class="entry" id="start-decide" data-sit="first">
@@ -407,7 +426,7 @@ html:not(.js) .item { border-top: 1px solid var(--line); }
   <h1>keyref</h1>
   <p class="lede">keyref is an app for Mac and Windows that lets your AI do work without seeing your API keys and passwords.</p>
   <p class="follow"><button class="btn primary js-follow-first" type="button">Follow the first install</button></p>
-  <p class="applink">If you already installed it, open <a href="http://127.0.0.1:47653/" target="_blank" rel="noopener noreferrer">the keyref screen</a>. You can also run <code>keyref open</code> in Terminal.</p>
+  <p class="applink">If you already installed it, open <a href="http://127.0.0.1:47653/" target="_blank" rel="noopener noreferrer">the keyref screen</a>. You can also run <code>keyref open</code>.</p>
   </header>
   <ol class="entries">
   <li class="entry" id="start-decide-en" data-sit="first">
@@ -457,13 +476,15 @@ html:not(.js) .item { border-top: 1px solid var(--line); }
   <ol class="steps">
     <li>keyref 저장소를 엽니다. <a href="https://github.com/trhezilnuk-git/keyref" target="_blank" rel="noopener noreferrer">https://github.com/trhezilnuk-git/keyref</a></li>
     <li>초록색 <span class="ui">Code</span> 단추를 누르고 <span class="ui">Download ZIP</span>을 누릅니다.</li>
-    <li>다운로드 폴더의 ZIP을 두 번 눌러 풉니다. Windows는 오른쪽 단추 › <span class="ui">압축 풀기</span>. 이미 풀렸으면 넘어갑니다.</li>
+    <li>다운로드 폴더의 ZIP을 풉니다. 이미 풀렸으면 넘어갑니다.
+      <div data-os="mac">ZIP을 두 번 누릅니다.</div>
+      <div data-os="windows">오른쪽 단추 › <span class="ui">압축 풀기</span>.</div>
+    </li>
   </ol>
     <h4 class="item-sub">이렇게 되면 성공</h4>
   <p>다운로드 폴더에 <code>keyref-main</code> 폴더가 있습니다. 점검할 때 다시 쓰니 지우지 않습니다.</p>
   <div class="note warn"><strong>keyref 저장소에서만 받습니다.</strong> 이 앱은 내 비밀번호와 키를 다룹니다.</div>
   <p>이 저장소는 내 키를 올리는 <a href="#s-github">내 저장소</a>와 다릅니다.</p>
-  <p>Windows는 받은 폴더의 <code>README.md</code>도 봅니다.</p>
     </article>
   </li>
   </ol>
@@ -482,13 +503,15 @@ html:not(.js) .item { border-top: 1px solid var(--line); }
   <ol class="steps">
     <li>Open the keyref repository. <a href="https://github.com/trhezilnuk-git/keyref" target="_blank" rel="noopener noreferrer">https://github.com/trhezilnuk-git/keyref</a></li>
     <li>Press the green <span class="ui">Code</span> button, then <span class="ui">Download ZIP</span>.</li>
-    <li>In your Downloads folder, double-click the ZIP file to open it. On Windows, right-click it › <span class="ui">Extract All</span>. Skip this if it is already a folder.</li>
+    <li>Open the ZIP file in your Downloads folder. Skip this if it is already a folder.
+      <div data-os="mac">Double-click the ZIP file.</div>
+      <div data-os="windows">Right-click it › <span class="ui">Extract All</span>.</div>
+    </li>
   </ol>
     <h4 class="item-sub">It worked if</h4>
   <p>Your Downloads folder has a <code>keyref-main</code> folder. Keep it: you use it again to check the app.</p>
   <div class="note warn"><strong>Get it only from the keyref repository.</strong> This app handles your passwords and keys.</div>
   <p>You get the code from the keyref repository. It is not <a href="#s-github">your own repository</a>, where your keys go.</p>
-  <p>On Windows, see also <code>README.md</code> in the downloaded folder.</p>
     </article>
   </li>
   </ol>
@@ -502,10 +525,11 @@ html:not(.js) .item { border-top: 1px solid var(--line); }
   </header>
   <ol class="entries">
   <li class="entry" id="install-run" data-sit="first newpc">
-    <a class="entry-link" href="#install-run"><span class="entry-b"><span class="entry-t">설치 명령 실행하기</span><span class="entry-s">Mac 터미널에 두 줄을 붙여 넣습니다.</span></span></a>
+    <a class="entry-link" href="#install-run"><span class="entry-b"><span class="entry-t">설치 명령 실행하기</span><span class="entry-s">명령을 붙여 넣습니다.</span></span></a>
     <article class="item" lang="ko" data-home="install-run" aria-labelledby="install-run-h">
     <h3 class="item-h" id="install-run-h">설치 명령 실행하기</h3>
     <h4 class="item-sub">할 일</h4>
+  <div data-os="mac">
   <ol class="steps">
     <li>⌘+스페이스를 누르고 <code>터미널</code>을 입력해 엽니다. 터미널은 글자로 명령하는 앱입니다.</li>
     <li>아래 두 줄을 붙여 넣고 Return을 누릅니다.
@@ -514,32 +538,29 @@ bash install.sh</code></pre></div>
     </li>
     <li><code>계속할까요? [y/N]</code>이 나오면 <code>y</code>와 Return을 누릅니다.</li>
   </ol>
-    <h4 class="item-sub">이렇게 되면 성공</h4>
-  <p>마지막 줄에 <code>됨</code>이 나오고, 브라우저에 <span class="ui">keyref 시작하기</span> 화면이 열립니다. <code>주의</code>가 한두 건 나와도 괜찮습니다.</p>
-    <h4 class="item-sub">안 될 때</h4>
-  <ul>
-    <li>중간에 멈추면 화면에 이유와 할 일이 나옵니다. 그대로 하고 같은 명령을 다시 실행합니다. 여러 번 해도 괜찮습니다.</li>
-    <li><code>No such file or directory</code>가 나오면 폴더 이름이 다른 것입니다. <code>cd </code>를 입력하고 폴더를 터미널 창으로 끌어다 놓은 뒤 Return을 누릅니다.</li>
-  </ul>
-    </article>
-  </li>
-  <li class="entry" id="install-windows" data-sit="first newpc">
-    <a class="entry-link" href="#install-windows"><span class="entry-b"><span class="entry-t">Windows에 설치하기</span><span class="entry-s">PowerShell에 한 줄을 붙여 넣습니다.</span></span></a>
-    <article class="item" lang="ko" data-home="install-windows" aria-labelledby="install-windows-h">
-    <h3 class="item-h" id="install-windows-h">Windows에 설치하기</h3>
+  </div>
+  <div data-os="windows" id="install-windows">
   <div class="note warn">실제 PC에서 해 본 사람은 아직 없습니다.</div>
-    <h4 class="item-sub">할 일</h4>
   <ol class="steps">
-    <li>ZIP을 풀고 <code>install.ps1</code>이 보이는 폴더를 엽니다.</li>
+    <li><code>install.ps1</code>이 보이는 폴더를 엽니다.</li>
     <li>위쪽 주소 칸에 <code>powershell</code>을 입력하고 Enter를 누릅니다.</li>
     <li>이 줄을 붙여 넣고 Enter를 누른 뒤 <code>y</code>로 답합니다.
       <div class="cmd"><div class="cmd-bar"><span>PowerShell</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>powershell -ExecutionPolicy Bypass -File install.ps1</code></pre></div>
     </li>
   </ol>
+  </div>
     <h4 class="item-sub">이렇게 되면 성공</h4>
-  <p>브라우저에 <span class="ui">keyref 시작하기</span>가 열립니다.</p>
+  <p>마지막 줄에 <code>됨</code>이 나오고, 브라우저에 <span class="ui">keyref 시작하기</span> 화면이 열립니다. <code>주의</code>가 한두 건 나와도 괜찮습니다.</p>
     <h4 class="item-sub">안 될 때</h4>
-  <p>막힐 때, 새 버전, 삭제는 <code>README.md</code>의 Windows 절을 봅니다.</p>
+  <div data-os="mac">
+  <ul>
+    <li>중간에 멈추면 화면에 이유와 할 일이 나옵니다. 그대로 하고 같은 명령을 다시 실행합니다.</li>
+    <li><code>No such file or directory</code>가 나오면 폴더 이름이 다른 것입니다. <code>cd </code>를 입력하고 폴더를 터미널 창으로 끌어다 놓은 뒤 Return을 누릅니다.</li>
+  </ul>
+  </div>
+  <div data-os="windows">
+  <p>받은 폴더의 <code>README.md</code>에서 Windows 절을 봅니다.</p>
+  </div>
     </article>
   </li>
   </ol>
@@ -550,10 +571,11 @@ bash install.sh</code></pre></div>
   </header>
   <ol class="entries">
   <li class="entry" id="install-run-en" data-sit="first newpc">
-    <a class="entry-link" href="#install-run-en"><span class="entry-b"><span class="entry-t">Run the install command</span><span class="entry-s">Paste two lines into Terminal on a Mac.</span></span></a>
+    <a class="entry-link" href="#install-run-en"><span class="entry-b"><span class="entry-t">Run the install command</span><span class="entry-s">Paste a command.</span></span></a>
     <article class="item" lang="en" data-home="install-run-en" aria-labelledby="install-run-en-h">
     <h3 class="item-h" id="install-run-en-h">Run the install command</h3>
     <h4 class="item-sub">What to do</h4>
+  <div data-os="mac">
   <ol class="steps">
     <li>Press ⌘+Space, type <code>Terminal</code> and open it. Terminal is an app that takes typed commands.</li>
     <li>Paste the two lines below and press Return.
@@ -562,32 +584,29 @@ bash install.sh</code></pre></div>
     </li>
     <li>When you see <code>Continue? [y/N]</code>, press <code>y</code>, then Return.</li>
   </ol>
-    <h4 class="item-sub">It worked if</h4>
-  <p>The last line says <code>done</code>, and <span class="ui">Start keyref</span> opens in your browser. One or two <code>warn</code> lines are fine.</p>
-    <h4 class="item-sub">If it does not work</h4>
-  <ul>
-    <li>If it stops, the screen shows why and what to do. Do that, then run the same command again. Running it many times is fine.</li>
-    <li>If you see <code>No such file or directory</code>, the folder has another name. Type <code>cd </code>, drag the folder into the Terminal window and press Return.</li>
-  </ul>
-    </article>
-  </li>
-  <li class="entry" id="install-windows-en" data-sit="first newpc">
-    <a class="entry-link" href="#install-windows-en"><span class="entry-b"><span class="entry-t">Install on Windows</span><span class="entry-s">Paste one line into PowerShell.</span></span></a>
-    <article class="item" lang="en" data-home="install-windows-en" aria-labelledby="install-windows-en-h">
-    <h3 class="item-h" id="install-windows-en-h">Install on Windows</h3>
+  </div>
+  <div data-os="windows" id="install-windows-en">
   <div class="note warn">Nobody has tried this on a real PC yet.</div>
-    <h4 class="item-sub">What to do</h4>
   <ol class="steps">
-    <li>Extract the ZIP and open the folder that shows <code>install.ps1</code>.</li>
+    <li>Open the folder that shows <code>install.ps1</code>.</li>
     <li>Type <code>powershell</code> in the address bar at the top and press Enter.</li>
     <li>Paste this line, press Enter and answer <code>y</code>.
       <div class="cmd"><div class="cmd-bar"><span>PowerShell</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>powershell -ExecutionPolicy Bypass -File install.ps1</code></pre></div>
     </li>
   </ol>
+  </div>
     <h4 class="item-sub">It worked if</h4>
-  <p><span class="ui">Start keyref</span> opens in your browser.</p>
+  <p>The last line says <code>done</code>, and <span class="ui">Start keyref</span> opens in your browser. One or two <code>warn</code> lines are fine.</p>
     <h4 class="item-sub">If it does not work</h4>
-  <p>If Windows blocks it, and for updating and removing, see the Windows section of <code>README.md</code>.</p>
+  <div data-os="mac">
+  <ul>
+    <li>If it stops, the screen shows why and what to do. Do that, then run the same command again.</li>
+    <li>If you see <code>No such file or directory</code>, the folder has another name. Type <code>cd </code>, drag the folder into the Terminal window and press Return.</li>
+  </ul>
+  </div>
+  <div data-os="windows">
+  <p>See the Windows section of <code>README.md</code> in the downloaded folder.</p>
+  </div>
     </article>
   </li>
   </ol>
@@ -613,8 +632,8 @@ bash install.sh</code></pre></div>
   <p>화면에 최초 키가 나옵니다.</p>
     <h4 class="item-sub">안 될 때</h4>
   <ul>
-    <li>화면을 닫았으면 새 터미널 창에서 아래 명령을 실행합니다.
-      <div class="cmd"><div class="cmd-bar"><span>터미널</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>keyref setup</code></pre></div>
+    <li>화면을 닫았으면 새 <span data-os="mac">터미널</span><span data-os="windows">PowerShell</span> 창에서 아래 명령을 실행합니다.
+      <div class="cmd"><div class="cmd-bar"><span><span data-os="mac">터미널</span><span data-os="windows">PowerShell</span></span><button class="btn" type="button" data-copy>복사</button></div><pre><code>keyref setup</code></pre></div>
     </li>
   </ul>
     </article>
@@ -662,7 +681,7 @@ bash install.sh</code></pre></div>
     <h3 class="item-h" id="key-check-h">나중에 최초 키를 다시 물을 때</h3>
   <p>앱 화면이 90일마다 최초 키를 묻습니다. 금고를 새로 만든 컴퓨터는 첫 번째만 7일 뒤에 묻습니다.</p>
   <p>채팅에서 최초 키를 묻는 것은 keyref가 아닙니다. 답하지 않습니다.</p>
-  <p>적어 둔 키를 찾지 못하면 바로 <a href="#r-key">최초 키를 잃었을 때</a>를 합니다.</p>
+  <p>적어 둔 키를 찾지 못하면 <a href="#r-key">최초 키를 잃었을 때</a>를 합니다.</p>
     </article>
   </li>
   </ol>
@@ -685,8 +704,8 @@ bash install.sh</code></pre></div>
   <p>The initial key is on the screen.</p>
     <h4 class="item-sub">If it does not work</h4>
   <ul>
-    <li>If you closed the screen, open a new Terminal window and run the command below.
-      <div class="cmd"><div class="cmd-bar"><span>Terminal</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>keyref setup</code></pre></div>
+    <li>If you closed the screen, open a new <span data-os="mac">Terminal</span><span data-os="windows">PowerShell</span> window and run the command below.
+      <div class="cmd"><div class="cmd-bar"><span><span data-os="mac">Terminal</span><span data-os="windows">PowerShell</span></span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>keyref setup</code></pre></div>
     </li>
   </ul>
     </article>
@@ -711,7 +730,7 @@ bash install.sh</code></pre></div>
     <li>GitHub, and the USB drive with your backup file</li>
   </ul>
     <h4 class="item-sub" id="setup-card-en">If you printed the card or saved it as an image</h4>
-  <p>The card, the image and the PDF show the initial key as it is. Move it into your password manager, delete the file and empty the Trash.</p>
+  <p>The card, the image and the PDF show the initial key as it is. Move it into your password manager, delete the file and empty the Trash or Recycle Bin.</p>
     </article>
   </li>
   <li class="entry" id="setup-confirm-en" data-sit="first">
@@ -806,17 +825,17 @@ bash install.sh</code></pre></div>
     <h3 class="item-h" id="use-init-h">내 프로젝트 연결하기</h3>
     <h4 class="item-sub">할 일</h4>
   <ol class="steps">
-    <li>새 터미널 창을 열고 프로젝트 폴더로 가서 연결합니다. <code>&lt;프로젝트 폴더&gt;</code>는 내 폴더 위치로 바꿉니다.
-      <div class="cmd"><div class="cmd-bar"><span>터미널</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>cd &lt;프로젝트 폴더&gt;
+    <li>새 <span data-os="mac">터미널</span><span data-os="windows">PowerShell</span> 창을 열고 프로젝트 폴더로 가서 연결합니다. <code>&lt;프로젝트 폴더&gt;</code>는 내 폴더 위치로 바꿉니다.
+      <div class="cmd"><div class="cmd-bar"><span><span data-os="mac">터미널</span><span data-os="windows">PowerShell</span></span><button class="btn" type="button" data-copy>복사</button></div><pre><code>cd &lt;프로젝트 폴더&gt;
 keyref init --add-gitignore</code></pre></div>
     </li>
     <li>브라우저에 <span class="ui">새 프로젝트 연결 요청</span>이 열립니다. 폴더가 맞으면 <span class="ui">승인</span>을 누르고 비밀번호를 입력합니다.</li>
     <li>쓰던 AI 프로그램을 껐다가 다시 켭니다.</li>
   </ol>
     <h4 class="item-sub">이렇게 되면 성공</h4>
-  <p>터미널에 <code>changed:</code>로 시작하는 줄이 나옵니다.</p>
+  <p><code>changed:</code>로 시작하는 줄이 나옵니다.</p>
     <h4 class="item-sub" id="use-gitignore">--add-gitignore가 하는 일</h4>
-  <p>연결하면 폴더의 <code>.env</code> 파일에 이 프로젝트의 출입증이 들어갑니다. 이 말을 붙이면 그 파일이 git에 올라가지 않습니다. git은 파일의 기록을 남기고 올리는 도구입니다. git을 쓰지 않는 폴더면 건너뛰었다고 알려 줍니다. 나중에 git을 쓰면 같은 명령을 다시 실행합니다.</p>
+  <p>연결하면 폴더의 <code>.env</code> 파일에 이 프로젝트의 출입증이 들어갑니다. 이 말을 붙이면 그 파일이 git에 올라가지 않습니다. git은 파일의 기록을 남기고 올리는 도구입니다. git을 쓰지 않는 폴더면 건너뛰었다고 알려 줍니다.</p>
     </article>
   </li>
   <li class="entry" id="use-ai" data-sit="first">
@@ -853,11 +872,11 @@ keyref init --add-gitignore</code></pre></div>
     <a class="entry-link" href="#use-run"><span class="entry-b"><span class="entry-t">키를 쓰는 내 앱 실행하기</span><span class="entry-s">평소 명령 앞에 keyref run -- 을 붙입니다.</span></span></a>
     <article class="item" lang="ko" data-home="use-run" aria-labelledby="use-run-h">
     <h3 class="item-h" id="use-run-h">키를 쓰는 내 앱 실행하기</h3>
-  <p>앱이 받을 키는 프로젝트 폴더의 <code>.env.refs</code> 파일에 적습니다. 보통은 AI가 적어 줍니다. 직접 적으면 이런 한 줄입니다. <code>OPENAI_API_KEY="keyref://openai/main?mcp=keyref"</code></p>
+  <p>앱이 받을 키는 프로젝트 폴더의 <code>.env.refs</code> 파일에 적습니다. 보통은 AI가 적어 줍니다. 직접 적으면 이렇습니다. <code>OPENAI_API_KEY="keyref://openai/main?mcp=keyref"</code></p>
     <h4 class="item-sub">할 일</h4>
   <ol class="steps">
     <li>프로젝트 폴더에서 실행합니다. <code>npm start</code> 자리에는 평소 쓰는 명령을 넣습니다.
-      <div class="cmd"><div class="cmd-bar"><span>터미널</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>keyref run -- npm start</code></pre></div>
+      <div class="cmd"><div class="cmd-bar"><span><span data-os="mac">터미널</span><span data-os="windows">PowerShell</span></span><button class="btn" type="button" data-copy>복사</button></div><pre><code>keyref run -- npm start</code></pre></div>
     </li>
   </ol>
     <h4 class="item-sub">이렇게 되면 성공</h4>
@@ -865,15 +884,15 @@ keyref init --add-gitignore</code></pre></div>
     <h4 class="item-sub">안 될 때</h4>
   <ul>
     <li><code>no grant yet</code>이 나오면 <a href="#use-approve">승인</a>한 뒤 같은 명령을 다시 실행합니다.</li>
-    <li>터미널에 "이 명령에 키를 하나도 주지 않았습니다"가 나오거나 앱이 키가 없다고 하면 AI에게 <code>.env.refs</code>를 봐 달라고 합니다.</li>
+    <li>"이 명령에 키를 하나도 주지 않았습니다"가 나오거나 앱이 키가 없다고 하면 AI에게 <code>.env.refs</code>를 봐 달라고 합니다.</li>
   </ul>
     </article>
   </li>
   <li class="entry" id="use-open" data-sit="">
-    <a class="entry-link" href="#use-open"><span class="entry-b"><span class="entry-t">keyref 화면 열기와 잠그기</span><span class="entry-s">터미널에서 keyref open을 실행합니다.</span></span></a>
+    <a class="entry-link" href="#use-open"><span class="entry-b"><span class="entry-t">keyref 화면 열기와 잠그기</span><span class="entry-s">keyref open을 실행합니다.</span></span></a>
     <article class="item" lang="ko" data-home="use-open" aria-labelledby="use-open-h">
     <h3 class="item-h" id="use-open-h">keyref 화면 열기와 잠그기</h3>
-  <div class="cmd"><div class="cmd-bar"><span>터미널</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>keyref open</code></pre></div>
+  <div class="cmd"><div class="cmd-bar"><span><span data-os="mac">터미널</span><span data-os="windows">PowerShell</span></span><button class="btn" type="button" data-copy>복사</button></div><pre><code>keyref open</code></pre></div>
   <p>한 번 연 브라우저에서는 <a href="http://127.0.0.1:47653/" target="_blank" rel="noopener noreferrer">keyref 화면</a>이 바로 열립니다.</p>
   <p>열리지 않으면 <code>keyref status</code>를 실행해 상태를 봅니다.</p>
     <h4 class="item-sub" id="use-lock">잠그기와 비밀번호</h4>
@@ -893,17 +912,17 @@ keyref init --add-gitignore</code></pre></div>
     <h3 class="item-h" id="use-init-en-h">Connect your project</h3>
     <h4 class="item-sub">What to do</h4>
   <ol class="steps">
-    <li>Open a new Terminal window, go to the project folder and connect it. Replace <code>&lt;project folder&gt;</code> with where your folder is.
-      <div class="cmd"><div class="cmd-bar"><span>Terminal</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>cd &lt;project folder&gt;
+    <li>Open a new <span data-os="mac">Terminal</span><span data-os="windows">PowerShell</span> window, go to the project folder and connect it. Replace <code>&lt;project folder&gt;</code> with where your folder is.
+      <div class="cmd"><div class="cmd-bar"><span><span data-os="mac">Terminal</span><span data-os="windows">PowerShell</span></span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>cd &lt;project folder&gt;
 keyref init --add-gitignore</code></pre></div>
     </li>
     <li><span class="ui">Request to connect a new project</span> opens in your browser. If the folder is right, press <span class="ui">Approve</span> and type your password.</li>
     <li>Quit the AI program you use and open it again.</li>
   </ol>
     <h4 class="item-sub">It worked if</h4>
-  <p>Terminal shows a line that starts with <code>changed:</code>.</p>
+  <p>You see a line that starts with <code>changed:</code>.</p>
     <h4 class="item-sub" id="use-gitignore-en">What --add-gitignore does</h4>
-  <p>Connecting puts this project's pass into the folder's <code>.env</code> file. This option keeps that file out of git. Git is the tool that records and uploads your files. In a folder without git it is skipped, and Terminal says so. If you start to use git later, run the same command again.</p>
+  <p>Connecting puts this project's pass into the folder's <code>.env</code> file. This option keeps that file out of git. Git is the tool that records and uploads your files. In a folder without git it is skipped, and the command says so.</p>
     </article>
   </li>
   <li class="entry" id="use-ai-en" data-sit="first">
@@ -944,7 +963,7 @@ keyref init --add-gitignore</code></pre></div>
     <h4 class="item-sub">What to do</h4>
   <ol class="steps">
     <li>Run it in the project folder. Put your usual command in place of <code>npm start</code>.
-      <div class="cmd"><div class="cmd-bar"><span>Terminal</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>keyref run -- npm start</code></pre></div>
+      <div class="cmd"><div class="cmd-bar"><span><span data-os="mac">Terminal</span><span data-os="windows">PowerShell</span></span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>keyref run -- npm start</code></pre></div>
     </li>
   </ol>
     <h4 class="item-sub">It worked if</h4>
@@ -952,15 +971,15 @@ keyref init --add-gitignore</code></pre></div>
     <h4 class="item-sub">If it does not work</h4>
   <ul>
     <li>If it says <code>no grant yet</code>, <a href="#use-approve-en">approve it</a> and run the same command again.</li>
-    <li>If Terminal says "no key was given to this command", or the app says it has no key, ask your AI to look at <code>.env.refs</code>.</li>
+    <li>If you see "no key was given to this command", or the app says it has no key, ask your AI to look at <code>.env.refs</code>.</li>
   </ul>
     </article>
   </li>
   <li class="entry" id="use-open-en" data-sit="">
-    <a class="entry-link" href="#use-open-en"><span class="entry-b"><span class="entry-t">Open and lock the keyref screen</span><span class="entry-s">Run keyref open in Terminal.</span></span></a>
+    <a class="entry-link" href="#use-open-en"><span class="entry-b"><span class="entry-t">Open and lock the keyref screen</span><span class="entry-s">Run keyref open.</span></span></a>
     <article class="item" lang="en" data-home="use-open-en" aria-labelledby="use-open-en-h">
     <h3 class="item-h" id="use-open-en-h">Open and lock the keyref screen</h3>
-  <div class="cmd"><div class="cmd-bar"><span>Terminal</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>keyref open</code></pre></div>
+  <div class="cmd"><div class="cmd-bar"><span><span data-os="mac">Terminal</span><span data-os="windows">PowerShell</span></span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>keyref open</code></pre></div>
   <p>In a browser that has opened it once, you can also open <a href="http://127.0.0.1:47653/" target="_blank" rel="noopener noreferrer">the keyref screen</a> directly.</p>
   <p>If it does not open, run <code>keyref status</code> to see its state.</p>
     <h4 class="item-sub" id="use-lock-en">Locking and the password</h4>
@@ -978,10 +997,11 @@ keyref init --add-gitignore</code></pre></div>
   </header>
   <ol class="entries">
   <li class="entry" id="backup-file" data-sit="first">
-    <a class="entry-link" href="#backup-file"><span class="entry-b"><span class="entry-t">USB에 백업 파일 두기</span><span class="entry-s">컴퓨터가 고장 나도 이 파일과 최초 키로 되살립니다.</span></span><span class="tags"><span class="tag must">필수</span></span></a>
+    <a class="entry-link" href="#backup-file"><span class="entry-b"><span class="entry-t">USB에 백업 파일 두기</span><span class="entry-s">컴퓨터가 고장 나도 이 파일과 최초 키로 되살립니다.</span></span><span class="tags"><span class="tag must">필수 · 둘 중 하나</span></span></a>
     <article class="item" lang="ko" data-home="backup-file" aria-labelledby="backup-file-h">
     <h3 class="item-h" id="backup-file-h">USB에 백업 파일 두기</h3>
-<span class="tags"><span class="tag must">필수</span></span>
+<span class="tags"><span class="tag must">필수 · 둘 중 하나</span></span>
+  <p>GitHub 백업이 완료면 안 해도 됩니다.</p>
     <h4 class="item-sub">할 일</h4>
   <ol class="steps">
     <li>USB나 외장 디스크를 꽂습니다.</li>
@@ -991,7 +1011,7 @@ keyref init --add-gitignore</code></pre></div>
   </ol>
     <h4 class="item-sub">이렇게 되면 성공</h4>
   <p>상태가 <span class="ui">백업됨</span>으로 바뀝니다.</p>
-  <p>그 뒤로는 키를 바꿀 때마다 저절로 백업합니다. USB를 빼 두었으면 일주일에 한 번 꽂습니다. 7일 넘게 밀리면 앱이 알려 줍니다.</p>
+  <p>키를 바꾸면 저절로 백업합니다. USB를 뺐으면 일주일에 한 번 꽂습니다.</p>
     </article>
   </li>
   <li class="entry" id="backup-care" data-sit="first">
@@ -1001,9 +1021,9 @@ keyref init --add-gitignore</code></pre></div>
 <span class="tags"><span class="tag must">필수</span></span>
   <div class="note danger"><strong>최초 키와 백업 파일을 같은 곳에 두지 않습니다.</strong> 둘을 함께 가져간 사람은 키를 모두 읽을 수 있습니다.</div>
   <ul>
-    <li>백업 파일은 최초 키로 열립니다. 비밀번호를 바꿔도 마찬가지입니다.</li>
-    <li>지운 키와 바꾸기 전의 옛 값도 들어 있습니다.</li>
-    <li>비밀번호와 프로젝트 연결은 들어 있지 않습니다.</li>
+    <li>백업 파일은 비밀번호를 바꿔도 최초 키로 열립니다.</li>
+    <li>지운 키와 옛 값도 들어 있습니다.</li>
+    <li>비밀번호와 프로젝트 연결은 없습니다.</li>
   </ul>
     <h4 class="item-sub">한 달에 한 번 확인하기</h4>
   <ol class="steps">
@@ -1020,10 +1040,11 @@ keyref init --add-gitignore</code></pre></div>
   </header>
   <ol class="entries">
   <li class="entry" id="backup-file-en" data-sit="first">
-    <a class="entry-link" href="#backup-file-en"><span class="entry-b"><span class="entry-t">Keep a backup file on a USB drive</span><span class="entry-s">If the computer breaks, this file and the initial key bring your keys back.</span></span><span class="tags"><span class="tag must">Required</span></span></a>
+    <a class="entry-link" href="#backup-file-en"><span class="entry-b"><span class="entry-t">Keep a backup file on a USB drive</span><span class="entry-s">If the computer breaks, this file and the initial key bring your keys back.</span></span><span class="tags"><span class="tag must">Required · one of the two</span></span></a>
     <article class="item" lang="en" data-home="backup-file-en" aria-labelledby="backup-file-en-h">
     <h3 class="item-h" id="backup-file-en-h">Keep a backup file on a USB drive</h3>
-<span class="tags"><span class="tag must">Required</span></span>
+<span class="tags"><span class="tag must">Required · one of the two</span></span>
+  <p>This is not needed when GitHub backup is Done.</p>
     <h4 class="item-sub">What to do</h4>
   <ol class="steps">
     <li>Plug in a USB drive or an external disk.</li>
@@ -1073,10 +1094,12 @@ keyref init --add-gitignore</code></pre></div>
   <ol class="steps">
     <li><code>github.com</code>에서 가입하고 로그인합니다.</li>
     <li id="gh-repo">오른쪽 위 <span class="ui">+</span> › <span class="ui">New repository</span>를 누릅니다. 이름은 <code>keyref-data</code>, 공개 범위는 <span class="ui">Private</span>으로 정하고 만듭니다. 다른 칸은 그대로 둡니다. 만든 저장소가 열리면 브라우저 주소 창의 주소를 복사합니다.</li>
-    <li id="gh-signin"><span id="gh-tool"></span>새 터미널 창에서 GitHub에 로그인합니다. <code>command not found</code>가 나오면 <a href="#install-run">설치 명령</a>을 다시 실행합니다.
-      <div class="cmd"><div class="cmd-bar"><span>터미널</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>gh auth login --web</code></pre></div>
+    <li id="gh-signin"><span id="gh-tool"></span>새 <span data-os="mac">터미널</span><span data-os="windows">PowerShell</span> 창에서 GitHub에 로그인합니다.
+      <div data-os="mac"><code>command not found</code>가 나오면 <a href="#install-run">설치 명령</a>을 다시 실행합니다.</div>
+      <div data-os="windows"><code>gh</code>가 없으면 <a href="https://cli.github.com" target="_blank" rel="noopener noreferrer">cli.github.com</a>에서 받아 설치하고 컴퓨터를 다시 켭니다.</div>
+      <div class="cmd"><div class="cmd-bar"><span><span data-os="mac">터미널</span><span data-os="windows">PowerShell</span></span><button class="btn" type="button" data-copy>복사</button></div><pre><code>gh auth login --web</code></pre></div>
     </li>
-    <li>묻는 말이 나오면 Return만 누릅니다. <code>one-time code</code> 뒤의 코드를 복사하고 Return을 누릅니다. 열린 브라우저에 붙여 넣고 허용합니다.</li>
+    <li>묻는 말이 나오면 <span data-os="mac">Return</span><span data-os="windows">Enter</span>만 누릅니다. <code>one-time code</code> 뒤의 코드를 복사하고 다시 누릅니다. 열린 브라우저에 붙여 넣고 허용합니다.</li>
     <li>keyref의 <span class="ui">설정</span> › <span class="ui">GitHub 백업</span>에서 <span class="ui">GitHub 백업 켜기</span>를 누릅니다. 첫 설정 중이면 시작 화면의 <span class="ui">저장소 주소</span> 칸을 씁니다.</li>
     <li>복사한 저장소 주소를 넣고 <span class="ui">주소 확인</span>을 누릅니다. 화면에 나온 계정이 내 것이면 <span class="ui">네, 내 계정입니다</span>를 고릅니다.</li>
     <li>비밀번호를 입력하고 <span class="ui">이 저장소에 올리기</span>를 누릅니다. 첫 설정 중이면 대신 <span class="ui">새 금고 만들기</span>를 누릅니다.</li>
@@ -1084,15 +1107,15 @@ keyref init --add-gitignore</code></pre></div>
     <h4 class="item-sub">이렇게 되면 성공</h4>
   <p>화면 위쪽에 <span class="ui">내 GitHub에 올림</span>이 보입니다.</p>
   <p>다른 컴퓨터에서도 쓰려면 그 컴퓨터에서 <a href="#backup-newpc">8절</a>을 합니다.</p>
-  <div class="note danger"><strong>공개 저장소에 키나 백업 파일을 올리지 않습니다.</strong> 내 저장소는 반드시 비공개(Private)로 둡니다. 공개로 바뀌면 keyref가 올리기를 멈춥니다. 새로 올릴 때와 위쪽의 <span class="ui">내 GitHub에 올림</span>을 누를 때, 그 밖에는 약 10분마다 확인합니다.</div>
+  <div class="note danger"><strong>공개 저장소에 키나 백업 파일을 올리지 않습니다.</strong> 내 저장소는 반드시 비공개(Private)로 둡니다. 공개로 바뀌면 keyref가 올리기를 멈춥니다. 새로 올릴 때와 위쪽의 <span class="ui">내 GitHub에 올림</span>을 누를 때, 그리고 약 10분마다 확인합니다.</div>
   <div class="note warn"><strong>keyref 저장소의 주소는 넣지 않습니다.</strong> <span class="ui">Fork</span> 단추로 만든 저장소도 쓰지 않습니다.</div>
     </article>
   </li>
   <li class="entry" id="github-stop" data-sit="trouble">
-    <a class="entry-link" href="#github-stop"><span class="entry-b"><span class="entry-t">저장소 확인에서 멈췄을 때</span><span class="entry-s">하나라도 다르면 keyref가 올리지 않습니다.</span></span></a>
+    <a class="entry-link" href="#github-stop"><span class="entry-b"><span class="entry-t">저장소 확인에서 멈췄을 때</span><span class="entry-s">하나라도 다르면 올리지 않습니다.</span></span></a>
     <article class="item" lang="ko" data-home="github-stop" aria-labelledby="github-stop-h">
     <h3 class="item-h" id="github-stop-h">저장소 확인에서 멈췄을 때</h3>
-  <p>멈춰 있는 동안에도 키는 이 컴퓨터에 저장됩니다. 할 일을 한 뒤 <span class="ui">다시 확인</span>을 누릅니다.</p>
+  <p>멈춰 있어도 키는 이 컴퓨터에 저장됩니다. 할 일을 한 뒤 <span class="ui">다시 확인</span>을 누릅니다.</p>
   <div class="table-wrap"><table>
     <thead><tr><th scope="col">화면의 말</th><th scope="col">할 일</th></tr></thead>
     <tbody>
@@ -1104,7 +1127,7 @@ keyref init --add-gitignore</code></pre></div>
       <tr><th scope="row">GitHub 로그인 계정이 바뀌었습니다</th><td>원래 계정으로 다시 로그인합니다.</td></tr>
       <tr><th scope="row">확인하지 못해 올리지 않았습니다, GitHub 로그인이 필요합니다</th><td>인터넷을 확인하고 <a href="#gh-signin">GitHub에 다시 로그인</a>합니다.</td></tr>
       <tr><th scope="row">로그인한 계정에서 저장소를 찾을 수 없습니다</th><td>저장소가 GitHub에 있는지, 내 계정으로 로그인했는지 봅니다.</td></tr>
-      <tr><th scope="row">GitHub 프로그램(gh)이 없습니다</th><td><a href="#install-run">설치 명령</a>을 다시 실행합니다.</td></tr>
+      <tr><th scope="row">GitHub 프로그램(gh)이 없습니다</th><td><a href="#gh-tool">GitHub 로그인</a> 줄을 봅니다.</td></tr>
       <tr><th scope="row">이 저장소에는 다른 금고가 있습니다, 저장소에 있는 금고를 읽을 수 없습니다, 저장소의 기록이 이 금고와 이어지지 않습니다</th><td>비어 있는 비공개 저장소를 새로 만듭니다. 지금 저장소는 지우지 않습니다.</td></tr>
       <tr><th scope="row">GitHub 저장소 주소가 아닙니다</th><td><code>https://github.com/계정/저장소</code> 모양으로 넣습니다.</td></tr>
       <tr><th scope="row">금고 폴더에 적힌 올릴 주소가 다릅니다</th><td><a href="#trouble-gitconfig">금고 폴더의 git 설정 되돌리기</a>를 합니다.</td></tr>
@@ -1130,10 +1153,12 @@ keyref init --add-gitignore</code></pre></div>
   <ol class="steps">
     <li>Sign up at <code>github.com</code> and sign in.</li>
     <li id="gh-repo-en">At the top right, press <span class="ui">+</span> › <span class="ui">New repository</span>. Name it <code>keyref-data</code>, choose <span class="ui">Private</span> and create it. Leave the other boxes as they are. When the new repository opens, copy the address from the browser's address bar.</li>
-    <li id="gh-signin-en"><span id="gh-tool-en"></span>Sign in to GitHub in a new Terminal window. If you see <code>command not found</code>, run <a href="#install-run-en">the install command</a> again.
-      <div class="cmd"><div class="cmd-bar"><span>Terminal</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>gh auth login --web</code></pre></div>
+    <li id="gh-signin-en"><span id="gh-tool-en"></span>Sign in to GitHub in a new <span data-os="mac">Terminal</span><span data-os="windows">PowerShell</span> window.
+      <div data-os="mac">If you see <code>command not found</code>, run <a href="#install-run-en">the install command</a> again.</div>
+      <div data-os="windows">If there is no <code>gh</code>, get it from <a href="https://cli.github.com" target="_blank" rel="noopener noreferrer">cli.github.com</a>, install it and restart the computer.</div>
+      <div class="cmd"><div class="cmd-bar"><span><span data-os="mac">Terminal</span><span data-os="windows">PowerShell</span></span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>gh auth login --web</code></pre></div>
     </li>
-    <li>If it asks something, just press Return. Copy the code after <code>one-time code</code> and press Return. Paste it into the browser that opens and allow it.</li>
+    <li>If it asks something, just press <span data-os="mac">Return</span><span data-os="windows">Enter</span>. Copy the code after <code>one-time code</code> and press it again. Paste it into the browser that opens and allow it.</li>
     <li>In keyref, open <span class="ui">Settings</span> › <span class="ui">GitHub backup</span> and press <span class="ui">Turn on GitHub backup</span>. During first setup, use <span class="ui">Repository address</span> on the start screen.</li>
     <li>Put in the repository address you copied and press <span class="ui">Check address</span>. If the account on the screen is yours, choose <span class="ui">Yes, it is my account</span>.</li>
     <li>Type your password and press <span class="ui">Send to this repository</span>. During first setup, press <span class="ui">Make a new vault</span> instead.</li>
@@ -1161,7 +1186,7 @@ keyref init --add-gitignore</code></pre></div>
       <tr><th scope="row">Another GitHub account is signed in</th><td>Sign in to the first account again.</td></tr>
       <tr><th scope="row">Not sent, because it could not be checked, GitHub needs you to sign in</th><td>Check the internet and <a href="#gh-signin-en">sign in to GitHub</a> again.</td></tr>
       <tr><th scope="row">The signed-in account cannot find the repository</th><td>See if the repository is still on GitHub and if you are signed in to your own account.</td></tr>
-      <tr><th scope="row">The GitHub program (gh) is missing</th><td>Run <a href="#install-run-en">the install command</a> again.</td></tr>
+      <tr><th scope="row">The GitHub program (gh) is missing</th><td>See the step <a href="#gh-tool-en">Sign in to GitHub</a>.</td></tr>
       <tr><th scope="row">This repository has another vault, the vault in the repository cannot be read, the history in the repository does not join this vault</th><td>Make a new, empty private repository. Do not delete the one you have.</td></tr>
       <tr><th scope="row">This is not the address of a GitHub repository</th><td>Use the form <code>https://github.com/account/repository</code>.</td></tr>
       <tr><th scope="row">The vault folder has another address in it</th><td>Do <a href="#trouble-gitconfig-en">Reset the vault folder's git settings</a>.</td></tr>
@@ -1229,9 +1254,13 @@ keyref init --add-gitignore</code></pre></div>
   <p>마지막 백업 뒤에 넣은 키는 돌아오지 않습니다. 이 컴퓨터를 새 컴퓨터처럼 다시 설정합니다.</p>
     <h4 class="item-sub">할 일</h4>
   <ol class="steps">
-    <li>⌘+스페이스를 누르고 <code>활성 상태 보기</code>를 엽니다. <code>keyref</code>를 찾아 끕니다.</li>
+    <li>keyref를 끕니다.
+      <div data-os="mac">⌘+스페이스를 누르고 <code>활성 상태 보기</code>를 열어 찾습니다.</div>
+      <div data-os="windows"><div class="cmd"><div class="cmd-bar"><span>PowerShell</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>Stop-Process -Name keyref</code></pre></div></div>
+    </li>
     <li>keyref 데이터 폴더의 이름을 바꿉니다. 지우지 않습니다.
-      <div class="cmd"><div class="cmd-bar"><span>터미널</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>mv ~/Library/Application\ Support/keyref ~/Library/Application\ Support/keyref.old</code></pre></div>
+      <div data-os="mac"><div class="cmd"><div class="cmd-bar"><span>터미널</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>mv ~/Library/Application\ Support/keyref ~/Library/Application\ Support/keyref.old</code></pre></div></div>
+      <div data-os="windows"><div class="cmd"><div class="cmd-bar"><span>PowerShell</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>Rename-Item "$env:LOCALAPPDATA\keyref" keyref.old</code></pre></div></div>
     </li>
     <li><a href="#install-run">설치 명령</a>을 다시 실행합니다.</li>
     <li><a href="#backup-newpc">새 컴퓨터에서 되살리기</a>에서 시작 화면이 열린 다음부터 합니다.</li>
@@ -1312,15 +1341,19 @@ keyref init --add-gitignore</code></pre></div>
   <p>Keys you added after the last backup do not come back. You set this computer up again as if it were new.</p>
     <h4 class="item-sub">What to do</h4>
   <ol class="steps">
-    <li>Press ⌘+Space and open <code>Activity Monitor</code>. Find <code>keyref</code> and quit it.</li>
+    <li>Quit keyref.
+      <div data-os="mac">Press ⌘+Space, open <code>Activity Monitor</code> and find it.</div>
+      <div data-os="windows"><div class="cmd"><div class="cmd-bar"><span>PowerShell</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>Stop-Process -Name keyref</code></pre></div></div>
+    </li>
     <li>Rename the keyref data folder. Do not delete it.
-      <div class="cmd"><div class="cmd-bar"><span>Terminal</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>mv ~/Library/Application\ Support/keyref ~/Library/Application\ Support/keyref.old</code></pre></div>
+      <div data-os="mac"><div class="cmd"><div class="cmd-bar"><span>Terminal</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>mv ~/Library/Application\ Support/keyref ~/Library/Application\ Support/keyref.old</code></pre></div></div>
+      <div data-os="windows"><div class="cmd"><div class="cmd-bar"><span>PowerShell</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>Rename-Item "$env:LOCALAPPDATA\keyref" keyref.old</code></pre></div></div>
     </li>
     <li>Run <a href="#install-run-en">the install command</a> again.</li>
     <li>Do <a href="#backup-newpc-en">Bring your keys back on a new computer</a> from the start screen on.</li>
   </ol>
     <h4 class="item-sub">It worked if</h4>
-  <p>When you see all your keys, put the <code>keyref.old</code> folder in the Trash.</p>
+  <p>When you see all your keys, put the <code>keyref.old</code> folder in the <span data-os="mac">Trash</span><span data-os="windows">Recycle Bin</span>.</p>
     </article>
   </li>
   <li class="entry" id="r-key-en" data-sit="trouble">
@@ -1359,7 +1392,7 @@ keyref init --add-gitignore</code></pre></div>
     <li><span class="ui">설정</span> › <span class="ui">파일 백업</span>에서 <span class="ui">지금 백업</span>을 누릅니다.</li>
     <li><a href="https://github.com/trhezilnuk-git/keyref" target="_blank" rel="noopener noreferrer">keyref 저장소</a>에서 새 ZIP을 <a href="#s-download">받아 풉니다</a>. 옛 <code>keyref-main</code> 폴더는 먼저 휴지통에 넣습니다.</li>
     <li><a href="#install-run">설치 명령</a>을 다시 실행합니다.</li>
-    <li>터미널과 AI 프로그램을 껐다가 켭니다.</li>
+    <li><span data-os="mac">터미널</span><span data-os="windows">PowerShell</span> 창과 AI 프로그램을 껐다가 켭니다.</li>
   </ol>
     <h4 class="item-sub">이렇게 되면 성공</h4>
   <p><a href="#use-open">keyref 화면</a>을 열고 비밀번호를 입력하면 <span class="ui">키 목록</span>에 키가 그대로 있습니다.</p>
@@ -1373,18 +1406,22 @@ keyref init --add-gitignore</code></pre></div>
   <ol class="steps">
     <li id="s-remove">계속 쓸 키가 있으면 최근 백업과 최초 키가 있는지 확인합니다.</li>
     <li>자동 시작과 <code>keyref</code> 명령을 지웁니다.
-      <div class="cmd"><div class="cmd-bar"><span>터미널</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>launchctl bootout gui/$(id -u)/com.keyref.daemon
+      <div data-os="mac"><div class="cmd"><div class="cmd-bar"><span>터미널</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>launchctl bootout gui/$(id -u)/com.keyref.daemon
 rm ~/Library/LaunchAgents/com.keyref.daemon.plist
 rm ~/.local/bin/keyref</code></pre></div>
+      <code>활성 상태 보기</code>에 <code>keyref</code>가 남아 있으면 끕니다.</div>
+      <div data-os="windows"><div class="cmd"><div class="cmd-bar"><span>PowerShell</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>Stop-Process -Name keyref
+reg delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v keyref /f</code></pre></div>
+      사용자 환경 변수 <code>Path</code>에서 <code>keyref\app</code> 줄도 지웁니다.</div>
     </li>
-    <li><code>활성 상태 보기</code>에 <code>keyref</code>가 남아 있으면 끕니다.</li>
-    <li>Finder에서 ⇧⌘G를 누르고 아래 주소를 엽니다. 그 안의 <code>keyref</code> 폴더를 휴지통에 넣습니다.
-      <div class="cmd"><div class="cmd-bar"><span>Finder의 폴더로 이동에 입력</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>~/Library/Application Support</code></pre></div>
+    <li>아래 주소를 열고 그 안의 <code>keyref</code> 폴더를 휴지통에 넣습니다.
+      <div data-os="mac">Finder에서 ⇧⌘G를 누릅니다.<div class="cmd"><div class="cmd-bar"><span>Finder의 폴더로 이동에 입력</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>~/Library/Application Support</code></pre></div></div>
+      <div data-os="windows"><code>keyref-install</code> 폴더도 넣습니다.<div class="cmd"><div class="cmd-bar"><span>탐색기 주소 칸에 입력</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>%LOCALAPPDATA%</code></pre></div></div>
     </li>
-    <li>받은 <code>keyref-main</code> 폴더도 휴지통에 넣습니다.</li>
+    <li>받은 <code>keyref-main</code> 폴더도 넣습니다.</li>
   </ol>
     <h4 class="item-sub">이렇게 되면 성공</h4>
-  <p>새 터미널 창에서 <code>keyref</code>를 실행하면 <code>command not found</code>가 나옵니다.</p>
+  <p><code>keyref</code>를 실행하면 그런 명령이 없다고 나옵니다.</p>
   <div class="note warn"><strong>앱을 지워도 키는 살아 있습니다.</strong> 더 쓰지 않을 키는 키를 받은 곳에서 폐기합니다. USB와 GitHub의 백업도 남으니 필요 없으면 지웁니다. 프로젝트 폴더에 남은 설정은 AI에게 지워 달라고 합니다.</div>
     </article>
   </li>
@@ -1402,9 +1439,9 @@ rm ~/.local/bin/keyref</code></pre></div>
     <h4 class="item-sub">What to do</h4>
   <ol class="steps">
     <li>In <span class="ui">Settings</span> › <span class="ui">File backup</span>, press <span class="ui">Back up now</span>.</li>
-    <li><a href="#s-download">Download and open</a> the new ZIP from the <a href="https://github.com/trhezilnuk-git/keyref" target="_blank" rel="noopener noreferrer">keyref repository</a>. Put the old <code>keyref-main</code> folder in the Trash first.</li>
+    <li><a href="#s-download">Download and open</a> the new ZIP from the <a href="https://github.com/trhezilnuk-git/keyref" target="_blank" rel="noopener noreferrer">keyref repository</a>. Put the old <code>keyref-main</code> folder in the <span data-os="mac">Trash</span><span data-os="windows">Recycle Bin</span> first.</li>
     <li>Run <a href="#install-run-en">the install command</a> again.</li>
-    <li>Quit Terminal and your AI program and open them again.</li>
+    <li>Quit <span data-os="mac">Terminal</span><span data-os="windows">PowerShell</span> and your AI program and open them again.</li>
   </ol>
     <h4 class="item-sub">It worked if</h4>
   <p>Open <a href="#use-open-en">the keyref screen</a> and type your password: your keys are still in <span class="ui">Keys</span>.</p>
@@ -1418,18 +1455,22 @@ rm ~/.local/bin/keyref</code></pre></div>
   <ol class="steps">
     <li id="s-remove-en">If you will still use the keys, check that you have a new backup and the initial key.</li>
     <li>Remove the automatic start and the <code>keyref</code> command.
-      <div class="cmd"><div class="cmd-bar"><span>Terminal</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>launchctl bootout gui/$(id -u)/com.keyref.daemon
+      <div data-os="mac"><div class="cmd"><div class="cmd-bar"><span>Terminal</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>launchctl bootout gui/$(id -u)/com.keyref.daemon
 rm ~/Library/LaunchAgents/com.keyref.daemon.plist
 rm ~/.local/bin/keyref</code></pre></div>
+      If <code>keyref</code> is still in <code>Activity Monitor</code>, quit it.</div>
+      <div data-os="windows"><div class="cmd"><div class="cmd-bar"><span>PowerShell</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>Stop-Process -Name keyref
+reg delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v keyref /f</code></pre></div>
+      Also remove the <code>keyref\app</code> line from <code>Path</code> in your user environment variables.</div>
     </li>
-    <li>If <code>keyref</code> is still in <code>Activity Monitor</code>, quit it.</li>
-    <li>In Finder, press ⇧⌘G and open the address below. Put the <code>keyref</code> folder in it in the Trash.
-      <div class="cmd"><div class="cmd-bar"><span>Type into Go to Folder in Finder</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>~/Library/Application Support</code></pre></div>
+    <li>Open the address below and put the <code>keyref</code> folder in it in the <span data-os="mac">Trash</span><span data-os="windows">Recycle Bin</span>.
+      <div data-os="mac">In Finder, press ⇧⌘G.<div class="cmd"><div class="cmd-bar"><span>Type into Go to Folder in Finder</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>~/Library/Application Support</code></pre></div></div>
+      <div data-os="windows">Put the <code>keyref-install</code> folder there too.<div class="cmd"><div class="cmd-bar"><span>Type into the address bar of File Explorer</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>%LOCALAPPDATA%</code></pre></div></div>
     </li>
-    <li>Put the <code>keyref-main</code> folder you downloaded in the Trash too.</li>
+    <li>Put the <code>keyref-main</code> folder you downloaded in the <span data-os="mac">Trash</span><span data-os="windows">Recycle Bin</span> too.</li>
   </ol>
     <h4 class="item-sub">It worked if</h4>
-  <p>Running <code>keyref</code> in a new Terminal window says <code>command not found</code>.</p>
+  <p>Running <code>keyref</code> says there is no such command.</p>
   <div class="note warn"><strong>Your keys still work after the app is gone.</strong> Cancel the keys you no longer need where you got them. The backups on the USB drive and GitHub stay, so delete them if you do not need them. Ask your AI to remove the settings left in your project folders.</div>
     </article>
   </li>
@@ -1449,11 +1490,10 @@ rm ~/.local/bin/keyref</code></pre></div>
     <h3 class="item-h" id="check-run-h">먼저 점검하기</h3>
     <h4 class="item-sub">할 일</h4>
   <ol class="steps">
-    <li>아래 두 줄을 실행합니다. 바뀌는 것은 없습니다.
-      <div class="cmd"><div class="cmd-bar"><span>터미널</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>cd ~/Downloads/keyref-main
-bash install.sh --check</code></pre></div>
-      Windows는 <a href="#install-windows">설치한 폴더</a>에서 합니다.
-      <div class="cmd"><div class="cmd-bar"><span>PowerShell</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>powershell -ExecutionPolicy Bypass -File install.ps1 -Check</code></pre></div>
+    <li>아래 명령을 실행합니다. 바뀌는 것은 없습니다.
+      <div data-os="mac"><div class="cmd"><div class="cmd-bar"><span>터미널</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>cd ~/Downloads/keyref-main
+bash install.sh --check</code></pre></div></div>
+      <div data-os="windows"><a href="#install-windows">설치한 폴더</a>에서 합니다.<div class="cmd"><div class="cmd-bar"><span>PowerShell</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>powershell -ExecutionPolicy Bypass -File install.ps1 -Check</code></pre></div></div>
     </li>
     <li><code>[문제]</code> 줄 아래의 <code>해결</code>을 그대로 합니다.</li>
     <li>모르겠으면 <a href="#start-decide">도움 한 줄</a>과 점검 결과를 AI에게 붙여 넣습니다. 키 값은 없습니다.</li>
@@ -1463,19 +1503,21 @@ bash install.sh --check</code></pre></div>
     </article>
   </li>
   <li class="entry" id="sync-problem" data-sit="trouble">
-    <a class="entry-link" href="#sync-problem"><span class="entry-b"><span class="entry-t">화면 위쪽에 알림이 떴을 때</span><span class="entry-s">알림에 나온 말을 표에서 찾습니다.</span></span></a>
+    <a class="entry-link" href="#sync-problem"><span class="entry-b"><span class="entry-t">화면 위쪽에 알림이 떴을 때</span><span class="entry-s">표에서 찾습니다.</span></span></a>
     <article class="item" lang="ko" data-home="sync-problem" aria-labelledby="sync-problem-h">
     <h3 class="item-h" id="sync-problem-h">화면 위쪽에 알림이 떴을 때</h3>
   <div class="table-wrap"><table>
     <thead><tr><th scope="col">화면의 말</th><th scope="col">할 일</th></tr></thead>
     <tbody>
       <tr><th scope="row">백업이 없습니다</th><td><a href="#backup-file">백업</a>을 켭니다.</td></tr>
-      <tr><th scope="row">○일째 백업하지 못했습니다, 백업하지 못했습니다</th><td>백업하던 USB를 꽂으면 다시 백업합니다.</td></tr>
-      <tr><th scope="row">저장 멈춤, 끊긴 복구를 되돌리지 못해</th><td>필요 없는 파일을 지우고 <span class="ui">다시 시도</span>를 누릅니다. 안 되면 컴퓨터를 다시 켭니다.</td></tr>
+      <tr><th scope="row">백업이 이 컴퓨터와 같은 디스크에만 있습니다, 백업 확인할 수 없음</th><td><a href="#backup-file">USB에 백업</a>합니다.</td></tr>
+      <tr><th scope="row">백업 폴더가 없어졌습니다, 백업 파일이 사라졌거나 잘렸습니다</th><td>첫 단추를 누릅니다.</td></tr>
+      <tr><th scope="row">○일째 백업하지 못했습니다, 백업하지 못했습니다</th><td>백업하던 USB를 꽂으면 저절로 다시 백업합니다.</td></tr>
+      <tr><th scope="row">저장 멈춤, 끊긴 복구를 되돌리지 못해</th><td>안 쓰는 파일을 지우고 <span class="ui">다시 시도</span>를 누릅니다. 안 되면 컴퓨터를 껐다 켭니다.</td></tr>
       <tr><th scope="row">올리기 멈춤, GitHub에 올리기를 멈췄습니다</th><td><a href="#github-stop">저장소 확인에서 멈췄을 때</a>를 봅니다.</td></tr>
       <tr><th scope="row">GitHub에 올리기 전에 답을 기다립니다</th><td><span class="ui">본인 계정인지 답하기</span>를 누릅니다. 내 계정일 때만 네를 고릅니다.</td></tr>
-      <tr><th scope="row">동기화 대기</th><td>기다리면 올라갑니다.</td></tr>
-      <tr><th scope="row">오프라인</th><td>인터넷을 연결합니다.</td></tr>
+      <tr><th scope="row">동기화 대기, GitHub 확인 중, 백업 확인 중</th><td>기다립니다.</td></tr>
+      <tr><th scope="row">오프라인</th><td>인터넷을 연결하면 저절로 이어집니다.</td></tr>
       <tr><th scope="row">인증이 필요함</th><td><a href="#gh-signin">GitHub에 다시 로그인</a>합니다.</td></tr>
       <tr><th scope="row">비공개가 아님</th><td><a href="#gh-private">비공개로</a> 바꿉니다.</td></tr>
       <tr><th scope="row">기록이 되돌려짐, 기록이 손상됨, 동기화가 멈춤</th><td>아무것도 지우지 말고 <a href="#start-decide">AI에게 도움</a>을 받습니다.</td></tr>
@@ -1534,18 +1576,18 @@ bash install.sh --check</code></pre></div>
     <li><span class="ui">설정</span> › <span class="ui">GitHub 백업</span>에서 <span class="ui">주소 지우기</span>를 누르고, 비밀번호를 입력한 뒤 <span class="ui">끄기</span>를 누릅니다.</li>
     <li><span class="ui">GitHub 백업 켜기</span>를 눌러 <a href="#setup-github">내 저장소 주소</a>를 다시 넣습니다.</li>
     <li>또 멈추면 바뀐 설정을 찾습니다.
-      <div class="cmd"><div class="cmd-bar"><span>터미널</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>git -C ~/Library/Application\ Support/keyref/vault config --local --name-only --get-regexp '^(url|http)\.'</code></pre></div>
-      <div class="cmd"><div class="cmd-bar"><span>PowerShell</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>$env:Path += ";$env:LOCALAPPDATA\Programs\Git\cmd"
-git -C "$env:LOCALAPPDATA\keyref\vault" config --local --name-only --get-regexp '^(url|http)\.'</code></pre></div>
+      <div data-os="mac"><div class="cmd"><div class="cmd-bar"><span>터미널</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>git -C ~/Library/Application\ Support/keyref/vault config --local --name-only --get-regexp '^(url|http)\.'</code></pre></div></div>
+      <div data-os="windows"><div class="cmd"><div class="cmd-bar"><span>PowerShell</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>$env:Path += ";$env:LOCALAPPDATA\Programs\Git\cmd"
+git -C "$env:LOCALAPPDATA\keyref\vault" config --local --name-only --get-regexp '^(url|http)\.'</code></pre></div></div>
     </li>
     <li>나온 이름을 하나씩 <code>&lt;이름&gt;</code> 자리에 넣어 지우고 <span class="ui">다시 확인</span>을 누릅니다.
-      <div class="cmd"><div class="cmd-bar"><span>터미널</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>git -C ~/Library/Application\ Support/keyref/vault config --local --unset-all "&lt;이름&gt;"</code></pre></div>
-      <div class="cmd"><div class="cmd-bar"><span>PowerShell</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>git -C "$env:LOCALAPPDATA\keyref\vault" config --local --unset-all "&lt;이름&gt;"</code></pre></div>
+      <div data-os="mac"><div class="cmd"><div class="cmd-bar"><span>터미널</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>git -C ~/Library/Application\ Support/keyref/vault config --local --unset-all "&lt;이름&gt;"</code></pre></div></div>
+      <div data-os="windows"><div class="cmd"><div class="cmd-bar"><span>PowerShell</span><button class="btn" type="button" data-copy>복사</button></div><pre><code>git -C "$env:LOCALAPPDATA\keyref\vault" config --local --unset-all "&lt;이름&gt;"</code></pre></div></div>
     </li>
   </ol>
     <h4 class="item-sub">이렇게 되면 성공</h4>
   <p>1분쯤 뒤 화면 위쪽에 <span class="ui">내 GitHub에 올림</span>이 보입니다.</p>
-  <p>내가 바꾸지 않았다면 모르는 프로그램이 있는지 살펴봅니다.</p>
+  <p>내가 바꾸지 않았다면 이 컴퓨터에 모르는 프로그램이 있는지 살펴봅니다.</p>
     </article>
   </li>
   </ol>
@@ -1561,11 +1603,10 @@ git -C "$env:LOCALAPPDATA\keyref\vault" config --local --name-only --get-regexp 
     <h3 class="item-h" id="check-run-en-h">Check first</h3>
     <h4 class="item-sub">What to do</h4>
   <ol class="steps">
-    <li>Run the two lines below. They change nothing.
-      <div class="cmd"><div class="cmd-bar"><span>Terminal</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>cd ~/Downloads/keyref-main
-bash install.sh --check</code></pre></div>
-      On Windows, run this line in <a href="#install-windows-en">the folder you installed from</a>.
-      <div class="cmd"><div class="cmd-bar"><span>PowerShell</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>powershell -ExecutionPolicy Bypass -File install.ps1 -Check</code></pre></div>
+    <li>Run the command below. It changes nothing.
+      <div data-os="mac"><div class="cmd"><div class="cmd-bar"><span>Terminal</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>cd ~/Downloads/keyref-main
+bash install.sh --check</code></pre></div></div>
+      <div data-os="windows">Run it in <a href="#install-windows-en">the folder you installed from</a>.<div class="cmd"><div class="cmd-bar"><span>PowerShell</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>powershell -ExecutionPolicy Bypass -File install.ps1 -Check</code></pre></div></div>
     </li>
     <li>Do what <code>Fix</code> says under each <code>[problem]</code> line.</li>
     <li>If you are not sure, paste the result to your AI with <a href="#start-decide-en">the help line</a>. The result has no key values.</li>
@@ -1582,11 +1623,13 @@ bash install.sh --check</code></pre></div>
     <thead><tr><th scope="col">What the screen says</th><th scope="col">What to do</th></tr></thead>
     <tbody>
       <tr><th scope="row">There is no backup</th><td>Turn on the <a href="#backup-file-en">backup</a>.</td></tr>
+      <tr><th scope="row">The backup is only on the same disk as this computer, Cannot check the backup</th><td><a href="#backup-file-en">Back up to a USB drive</a>.</td></tr>
+      <tr><th scope="row">The backup folder is gone, the backup file is gone or cut short</th><td>Press the first button of the notice.</td></tr>
       <tr><th scope="row">No backup for ○ days, the backup failed</th><td>Plug in the USB drive you back up to. It backs up again by itself.</td></tr>
       <tr><th scope="row">Saving stopped, a recovery was cut off</th><td>Delete files you do not need to free some space, then press <span class="ui">Try again</span>. If that fails, restart the computer.</td></tr>
       <tr><th scope="row">Upload stopped, sending to GitHub stopped</th><td>See <a href="#github-stop-en">When the repository check stops</a>.</td></tr>
       <tr><th scope="row">keyref waits for an answer before it sends to GitHub</th><td>Press <span class="ui">Answer about the account</span>. Choose yes only if the account on the screen is yours.</td></tr>
-      <tr><th scope="row">Waiting to sync</th><td>It goes up by itself, so wait.</td></tr>
+      <tr><th scope="row">Waiting to sync, Checking GitHub, Checking the backup</th><td>It goes on by itself, so wait.</td></tr>
       <tr><th scope="row">offline</th><td>Connect to the internet. It goes on by itself.</td></tr>
       <tr><th scope="row">sign-in needed</th><td><a href="#gh-signin-en">Sign in to GitHub</a> again.</td></tr>
       <tr><th scope="row">repository is not private</th><td>Make the repository <a href="#gh-private-en">private</a>.</td></tr>
@@ -1646,13 +1689,13 @@ bash install.sh --check</code></pre></div>
     <li>In <span class="ui">Settings</span> › <span class="ui">GitHub backup</span>, press <span class="ui">Clear address</span>, type your password and press <span class="ui">Turn off</span>.</li>
     <li>Press <span class="ui">Turn on GitHub backup</span> and put in <a href="#setup-github-en">your repository address</a> again.</li>
     <li>If it stops again, find the changed settings.
-      <div class="cmd"><div class="cmd-bar"><span>Terminal</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>git -C ~/Library/Application\ Support/keyref/vault config --local --name-only --get-regexp '^(url|http)\.'</code></pre></div>
-      <div class="cmd"><div class="cmd-bar"><span>PowerShell</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>$env:Path += ";$env:LOCALAPPDATA\Programs\Git\cmd"
-git -C "$env:LOCALAPPDATA\keyref\vault" config --local --name-only --get-regexp '^(url|http)\.'</code></pre></div>
+      <div data-os="mac"><div class="cmd"><div class="cmd-bar"><span>Terminal</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>git -C ~/Library/Application\ Support/keyref/vault config --local --name-only --get-regexp '^(url|http)\.'</code></pre></div></div>
+      <div data-os="windows"><div class="cmd"><div class="cmd-bar"><span>PowerShell</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>$env:Path += ";$env:LOCALAPPDATA\Programs\Git\cmd"
+git -C "$env:LOCALAPPDATA\keyref\vault" config --local --name-only --get-regexp '^(url|http)\.'</code></pre></div></div>
     </li>
     <li>Put each name it shows in place of <code>&lt;name&gt;</code> to remove it, then press <span class="ui">Check again</span>.
-      <div class="cmd"><div class="cmd-bar"><span>Terminal</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>git -C ~/Library/Application\ Support/keyref/vault config --local --unset-all "&lt;name&gt;"</code></pre></div>
-      <div class="cmd"><div class="cmd-bar"><span>PowerShell</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>git -C "$env:LOCALAPPDATA\keyref\vault" config --local --unset-all "&lt;name&gt;"</code></pre></div>
+      <div data-os="mac"><div class="cmd"><div class="cmd-bar"><span>Terminal</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>git -C ~/Library/Application\ Support/keyref/vault config --local --unset-all "&lt;name&gt;"</code></pre></div></div>
+      <div data-os="windows"><div class="cmd"><div class="cmd-bar"><span>PowerShell</span><button class="btn" type="button" data-copy>Copy</button></div><pre><code>git -C "$env:LOCALAPPDATA\keyref\vault" config --local --unset-all "&lt;name&gt;"</code></pre></div></div>
     </li>
   </ol>
     <h4 class="item-sub">It worked if</h4>
@@ -1741,8 +1784,8 @@ git -C "$env:LOCALAPPDATA\keyref\vault" config --local --name-only --get-regexp 
 </div>
 </section>
 <footer>
-  <p lang="ko">이 문서는 값을 저장하거나 보내지 않습니다. 인터넷 없이 열립니다. 고른 언어와 밝기만 이 브라우저에 기억합니다.</p>
-  <p lang="en">This page does not store or send any secret value. It opens without the internet. Only your language and theme choices are remembered in this browser.</p>
+  <p lang="ko">이 문서는 값을 저장하거나 보내지 않습니다. 인터넷 없이 열립니다. 고른 언어, 밝기, Mac·Windows만 이 브라우저에 기억합니다.</p>
+  <p lang="en">This page does not store or send any secret value. It opens without the internet. Only your language, theme and Mac or Windows choices are remembered in this browser.</p>
 </footer>
 </main>
 <aside class="detail" id="detail" aria-label="자세히 / Details"></aside>
@@ -1756,13 +1799,16 @@ git -C "$env:LOCALAPPDATA\keyref\vault" config --local --name-only --get-regexp 
 (function () {
   "use strict";
   var doc = document, root = doc.documentElement;
-  var KEY_LANG = "keyref-guide-lang", KEY_THEME = "keyref-guide-theme";
+  var KEY_LANG = "keyref-guide-lang", KEY_THEME = "keyref-guide-theme", KEY_OS = "keyref-guide-os";
   var MAX_HITS = 30;
 
   var TEXT = {
     ko: {
       copied: "복사됨",
-      copyFail: "복사하지 못했습니다. 명령을 선택해 두었습니다. ⌘+C로 직접 복사하세요.",
+      copyFail: "복사하지 못했습니다. 명령을 선택해 두었습니다. {keys}로 직접 복사하세요.",
+      osLabel: "어느 컴퓨터의 설명인지 고르기",
+      osOwn: "{os} · 이 컴퓨터",
+      osOther: "이 컴퓨터는 {own}입니다. 아래는 {shown} 설명입니다.",
       none: "찾지 못했습니다. 다른 낱말로 찾아 보세요.",
       found: function (n) { return n + "곳을 찾았습니다." + (n >= MAX_HITS ? " 앞의 " + MAX_HITS + "곳만 보여 줍니다." : ""); },
       title: "keyref 가이드",
@@ -1770,13 +1816,17 @@ git -C "$env:LOCALAPPDATA\keyref\vault" config --local --name-only --get-regexp 
     },
     en: {
       copied: "Copied",
-      copyFail: "Copy failed. The command is selected. Press ⌘+C to copy it yourself.",
+      copyFail: "Copy failed. The command is selected. Press {keys} to copy it yourself.",
+      osLabel: "Pick the computer to explain",
+      osOwn: "{os} · this computer",
+      osOther: "This computer is {own}. Below are the steps for {shown}.",
       none: "Nothing found. Try another word.",
       found: function (n) { return n + (n === 1 ? " place found." : " places found.") + (n >= MAX_HITS ? " Showing the first " + MAX_HITS + "." : ""); },
       title: "keyref guide",
       ph: "Search this guide"
     }
   };
+  var OS_NAMES = { mac: "Mac", windows: "Windows" }, OWN_OS = /Windows/.test(navigator.userAgent) ? "windows" : "mac";
   function lang() { return root.getAttribute("data-lang") === "en" ? "en" : "ko"; }
   function paneLang(el) { var p = el.closest("[lang]"); return p && p.getAttribute("lang") === "en" ? "en" : "ko"; }
   function save(key, value) { try { window.localStorage.setItem(key, value); } catch (e) { /* 상자 안에서는 저장하지 않는다 */ } }
@@ -1826,7 +1876,7 @@ git -C "$env:LOCALAPPDATA\keyref\vault" config --local --name-only --get-regexp 
   }
   function giveUp(box) {
     selectText(box.querySelector("pre"));
-    notice(box, TEXT[paneLang(box)].copyFail);
+    notice(box, TEXT[paneLang(box)].copyFail.replace("{keys}", OWN_OS === "mac" ? "⌘+C" : "Ctrl+C"));
   }
   all("[data-copy]").forEach(function (btn) {
     btn.addEventListener("click", function () {
@@ -1847,6 +1897,40 @@ git -C "$env:LOCALAPPDATA\keyref\vault" config --local --name-only --get-regexp 
   window.addEventListener("afterprint", function () {
     if (cur) select(cur);
   });
+
+  /* Mac과 Windows(D181): 글이 다른 카드마다 같은 단추를 둔다. 한 번 고르면 모든 카드가 함께 바뀌고 이 브라우저에 기억한다. */
+  function pickedOs() { return root.getAttribute("data-pick-os"); }
+  function showOs() {
+    var os = pickedOs();
+    all(".os-pick").forEach(function (box) {
+      all("button", box).forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-v") === os)); });
+      box.querySelector(".os-other").textContent = os === OWN_OS ? "" : TEXT[paneLang(box)].osOther.replace("{own}", OS_NAMES[OWN_OS]).replace("{shown}", OS_NAMES[os]);
+    });
+  }
+  function setOs(v) {
+    if (v === pickedOs()) return;
+    root.setAttribute("data-pick-os", v);
+    showOs();
+    if (marks) clearMarks(); /* 처음 주소를 열 때는 아직 표시한 곳이 없다 */
+    closeResults();
+    indexByLang = {}; /* 검색은 보이는 쪽의 글만 찾는다 */
+  }
+  all(".item").filter(function (art) { return art.querySelector("[data-os]"); }).forEach(function (art) {
+    var t = TEXT[paneLang(art)], pick = doc.createElement("div"), seg = doc.createElement("div"), other = doc.createElement("div");
+    pick.className = "os-pick"; seg.className = "kr-seg"; other.className = "os-other";
+    seg.setAttribute("role", "group"); seg.setAttribute("aria-label", t.osLabel);
+    other.setAttribute("role", "status");
+    Object.keys(OS_NAMES).forEach(function (os) {
+      var b = doc.createElement("button");
+      b.type = "button"; b.setAttribute("data-v", os);
+      b.textContent = os === OWN_OS ? t.osOwn.replace("{os}", OS_NAMES[os]) : OS_NAMES[os];
+      b.addEventListener("click", function () { setOs(os); save(KEY_OS, os); });
+      seg.appendChild(b);
+    });
+    pick.appendChild(seg); pick.appendChild(other);
+    art.insertBefore(pick, art.querySelector(".item-h").nextSibling);
+  });
+  showOs();
 
   /* 언어와 밝기 */
   var langBtns = all("[data-seg=lang] button"), themeBtns = all("[data-seg=theme] button");
@@ -1937,6 +2021,8 @@ git -C "$env:LOCALAPPDATA\keyref\vault" config --local --name-only --get-regexp 
     if (el.tagName === "SECTION") { var f = firstIn(el); if (f && select(keyOf(f.id))) show(null, true); return; }
     var item = el.closest(".item"), home = el.closest(".entry") || (item && doc.getElementById(item.getAttribute("data-home")));
     if (!home || !select(keyOf(home.id))) return;
+    var side = el.closest("[data-os]"); /* 다른 쪽에만 있는 자리의 주소면 그쪽을 연다 */
+    if (side) setOs(side.getAttribute("data-os"));
     show(el === home ? null : el, false);
   }
   function go(id) {
@@ -2019,16 +2105,17 @@ git -C "$env:LOCALAPPDATA\keyref\vault" config --local --name-only --get-regexp 
   /* 검색: 지금 고른 언어의 글만 찾는다. 찾는 말은 저장하거나 보내지 않는다. */
   var BLOCKS = "h1,h2,h3,h4,p,li,td,th,summary,pre,caption,label,.cmd-bar,.lede";
   var indexByLang = {}, hits = [], active = -1, marks = [];
+  function otherOs() { return "[data-os=" + (pickedOs() === "mac" ? "windows" : "mac") + "]"; }
   function ownText(el) {
     var c = el.cloneNode(true);
-    all(BLOCKS + ",button,.copy-note", c).forEach(function (n) { n.remove(); });
+    all(BLOCKS + ",button,.copy-note,.os-pick," + otherOs(), c).forEach(function (n) { n.remove(); });
     return c.textContent.replace(/\s+/g, " ").trim();
   }
   function buildIndex(l) {
     var list = [];
     function add(scope, title, key) {
       all(BLOCKS, scope).forEach(function (el) {
-        if (el.closest(".entry-link")) return;
+        if (el.closest(".entry-link") || el.closest(otherOs())) return;
         var kind = /^(H1|H2|H3|H4|SUMMARY)$/.test(el.tagName) ? 0 : 1;
         var text = el.tagName === "PRE" ? el.textContent.replace(/\s+/g, " ").trim() : ownText(el);
         if (text) list.push({ el: el, title: title, key: key, text: text, low: text.normalize("NFC").toLowerCase(), kind: kind });

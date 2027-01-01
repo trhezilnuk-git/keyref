@@ -3,8 +3,9 @@
 import { buildKeyCheckBand, buildKeyCheckSettings, buildKeyCheckView, opensByItself, placeNames } from "/assets/keycheck.js";
 import { buildGettingStarted, buildHelpView, guideHref, HELP_TOPIC_IDS, helpTopics } from "/assets/help.js";
 import { buildPasswordForm } from "/assets/password.js";
+import { backupChoice } from "/assets/backup-choice.js";
 import { alertsOf, buildAlertBands, buildBlockedBox, chipOf, isRestorePending } from "/assets/alerts.js";
-import { buildBackupSettings } from "/assets/backup-view.js";
+import { buildBackupSettings, problemText } from "/assets/backup-view.js";
 import { buildRemoteSettings } from "/assets/remote.js";
 import { buildRestoreSettings } from "/assets/restore-view.js";
 import { buildKeysView } from "/assets/keys-view.js";
@@ -15,6 +16,7 @@ import { buildSettingsView } from "/assets/settings-view.js";
 import { buildComputerForm, LOCK_EVENT } from "/assets/computer-name.js";
 import { bindListKeys, cancelHash, confirmLeave, dirtyFields, itemHash, listPlace, paneFor, parseRoute, restorePlace } from "/assets/shell.js";
 import { buildSearch } from "/assets/search.js";
+import { makeOsGuide } from "/assets/os-guide.js";
 import { GUIDE_PLACES, guideAddress, guideAnchorProps, guideLinkClick, guideSeeLink } from "/assets/guide-links.js";
 import { blankCardModel, clearPrintCard, keyCardModel, printCard, saveCardImage } from "/assets/card.js";
 import { isWindows, LANGS, makeText, pickLang, pickTheme, windowsText } from "/assets/i18n.js";
@@ -26,6 +28,7 @@ const ACCESS_KEY = "keyref.web-key"; // D55: stays in this browser until the dae
 // D141 C4: the choices of this browser only; /assets/boot.js reads the same two before the first paint
 const LANG_KEY = "keyref.lang";
 const THEME_KEY = "keyref.theme";
+const OS_KEY = "keyref.os"; // D181: which system the explanations are for
 const ACCESS_HEADER = "x-keyref-web-key";
 const ACCESS_REASON = "web_access_key";
 const CODE_HASH_RE = /^#c=([A-Za-z0-9_-]{43})(?:&(.*))?$/;
@@ -38,11 +41,12 @@ const RECOVERED_KEY = "keyref.told-recovered"; // this window said once that a r
 const CLIPBOARD_CLEAR_MS = 30_000;
 const REF_RE = /^keyref:\/\/([a-z0-9-]+)\/([a-z0-9-]+)\?mcp=keyref$/;
 const SET_AS_PROPERTY = new Set(["type", "value", "hidden", "disabled", "id", "name", "htmlFor", "autocomplete", "maxLength", "placeholder", "required", "checked", "rows", "tabIndex"]);
-const DICTS = isWindows(navigator.userAgent) ? { ko: windowsText(KO, KO_WINDOWS), en: windowsText(EN, EN_WINDOWS) } : { ko: KO, en: EN };
+const OWN_OS = isWindows(navigator.userAgent) ? "windows" : "mac";
+const DICTS = { mac: { ko: KO, en: EN }, windows: { ko: windowsText(KO, KO_WINDOWS), en: windowsText(EN, EN_WINDOWS) } };
 const VIEWS = ["keys", "approvals", "projects", "audit", "settings", "help"];
 
 let session = sessionStorage.getItem(SESSION_KEY);
-let t = makeText(DICTS.ko, "ko"); // set from this browser's choice in boot()
+let t = makeText(DICTS[OWN_OS].ko, "ko"); // set from this browser's choice in boot()
 let theme = pickTheme(localStorage.getItem(THEME_KEY));
 let accessKey = localStorage.getItem(ACCESS_KEY);
 let model = { appState: "locked", secrets: [], approvals: [], projects: [], sync: null, keyCheck: null, remote: null, backup: null, refused: null };
@@ -96,8 +100,19 @@ function el(tag, props = {}, ...kids) {
 }
 
 const when = (iso) => t.date(iso);
+// D181: one pick for every explanation that differs per system; t() itself stays with this computer.
+const osGuide = makeOsGuide({
+  el, own: OWN_OS, saved: localStorage.getItem(OS_KEY),
+  textOf: (os) => makeText(DICTS[os][t.lang], t.lang),
+  onPick: (os) => {
+    localStorage.setItem(OS_KEY, os);
+    // every link into the guide on the screen, also the ones outside the place that was pressed
+    for (const link of document.querySelectorAll('a[href^="/guide?"]')) link.setAttribute("href", link.getAttribute("href").replace(/&os=\w+/, `&os=${os}`));
+  },
+});
+const placeAddress = (place) => guideAddress(t.lang, theme, place, osGuide.os());
 // D150: a "see in the guide" link for a place of the table in ui/guide-links.js; it opens in a new window.
-const guide = (place) => guideSeeLink(el, t, theme, place);
+const guide = (place) => guideSeeLink(el, t, theme, place, undefined, undefined, osGuide.os());
 const refLabel = (ref) => {
   const m = REF_RE.exec(ref ?? "");
   return m ? `${m[1]} / ${m[2]}` : (ref ?? "—");
@@ -156,9 +171,11 @@ function noAccessView(why) {
   return {
     node: el("div", {}, el("h1", { tabIndex: -1 }, t("access.title")),
       problem ? el("div", { class: "notice danger", role: "alert" }, el("strong", {}, problem)) : null,
-      el("p", { class: "lede" }, ...t.nodes("access.lede", { cmd: el("code", {}, "keyref open") })),
-      el("p", { class: "hint" }, t("access.other_browser")),
-      el("p", { class: "hint" }, t("access.hint")), guide("open")),
+      osGuide((said) => [
+        el("p", { class: "lede" }, ...said.nodes("access.lede", { cmd: el("code", {}, "keyref open") })),
+        el("p", { class: "hint" }, said("access.other_browser")),
+        el("p", { class: "hint" }, said("access.hint")),
+      ]), guide("open")),
     update: () => {},
   };
 }
@@ -253,8 +270,8 @@ function currentDeps(extra = {}) {
     get model() {
       return model;
     },
-    el, t, guide, field, secretInput, accountName, badge, aiText, webdriverNotice, notify, messageOf,
-    dropSessionOn, api, refresh, redraw, when, refLabel, copyValue, nextFieldId, startAdd, bindListKeys, gettingStarted: buildGettingStarted,
+    el, t, guide, osGuide, field, secretInput, accountName, badge, aiText, webdriverNotice, notify, messageOf,
+    dropSessionOn, api, refresh, redraw, when, refLabel, copyValue, nextFieldId, startAdd, bindListKeys, gettingStarted: (args) => buildGettingStarted({ ...args, osGuide }),
     ApiError, reachTarget, buildPasswordForm, buildKeyCheckSettings, buildComputerForm, buildRemoteSettings, buildBackupSettings, buildRestoreSettings,
     setRemote, readBackup, saveBlocked, blockedBox: () => blockedBox("look"), ...extra,
   };
@@ -293,7 +310,8 @@ async function copyValue(id, password, conflict) {
 }
 
 // ---------- views (their own files; this step only moves them) ----------
-const keysView = (id, form, query) => buildKeysView(currentDeps({ selectedId: id, form, query }));
+let keysShown; // what is looked for on the keys screen, and its order: kept while that screen is built again, gone with it
+const keysView = (id, form, query) => buildKeysView(currentDeps({ selectedId: id, form, query, keysShown, keepKeysShown: (state) => { keysShown = state; } }));
 const approvalsView = (pick, form) => buildApprovalsView(currentDeps({ pick, form }));
 const projectsView = (id, form) => buildProjectsView(currentDeps({ selectedId: id, form }));
 const auditView = (id) => buildAuditView(currentDeps({ selectedId: id }));
@@ -339,7 +357,7 @@ async function showSetup() {
   try {
     const { buildSetupView } = await import("/assets/setup.js");
     show(buildSetupView({
-      el, t, guide, field, secretInput, webdriverNotice, api, messageOf, places: placeNames(t), printKeyCard, saveKeyCard, clearCard: clearPrintCard, onDone: finishSetup,
+      el, t, guide, osGuide, field, secretInput, webdriverNotice, api, messageOf, places: placeNames(t), printKeyCard, saveKeyCard, clearCard: clearPrintCard, onDone: finishSetup,
     }), showSetup);
   } catch {
     main.replaceChildren(el("div", { class: "notice danger", role: "alert" }, el("strong", {}, t("card.load_failed"))));
@@ -377,6 +395,7 @@ const readState = (path) => api("GET", path).catch((err) => {
   return null;
 });
 let backupsReadAt = 0;
+let choiceShown = ""; // what the page says about the two backups: time alone can change it
 async function loadBackups() {
   const [remote, backup] = await Promise.all([readState("/web/remote"), readState("/web/backup")]);
   backupsReadAt = Date.now();
@@ -406,7 +425,8 @@ const setRemote = (remote) => {
 const readBackup = async () => takeBackups({ backup: await readState("/web/backup") });
 
 function drawBackupBand() {
-  const alerts = alertsOf({ t, remote: model.remote, backup: model.backup, now: Date.now() });
+  choiceShown = JSON.stringify(backupChoice(model));
+  const alerts = alertsOf({ t, ...model, now: Date.now() });
   const kept = document.activeElement?.closest?.("#backup-band") ? document.activeElement.dataset.fk : null;
   backupBand.replaceChildren(...buildAlertBands({ el, t, alerts, run: runAlert }));
   backupBand.hidden = alerts.length === 0;
@@ -422,7 +442,7 @@ async function runAlert(name) {
     notify(t("backup.done"));
   } catch (err) {
     if (dropSessionOn(err)) return;
-    notify(isRestorePending(err) ? t("blocked.idle_body") : t.has(`backup.error.${err.reason}`) ? t(`backup.error.${err.reason}`) : messageOf(err), "bad");
+    notify(isRestorePending(err) ? t("blocked.idle_body") : t.has(`backup.error.${err.reason}`) ? problemText(t, { ...model.backup?.folder, lastError: err.reason }) : messageOf(err), "bad");
   }
   await readBackup().catch((err) => void dropSessionOn(err));
 }
@@ -463,7 +483,7 @@ function keyCheckView({ then = () => {
     then();
   };
   return buildKeyCheckView({
-    el, t, guide, guideAnchor: guideAnchorProps, field, api, messageOf, dropSessionOn, webdriverNotice, onSkip, printBlankCard, guideHref: guideHref(t, theme),
+    el, t, guide, osGuide, guideAnchor: guideAnchorProps, field, api, messageOf, dropSessionOn, webdriverNotice, onSkip, printBlankCard, guideHref: guideHref(t, theme, osGuide.os()),
     check: model.keyCheck ?? { stage: "ok", dueAt: new Date().toISOString(), places: null, snoozedUntil: null },
     onPassed: (check) => settle(check, t("keycheck.passed", { date: t.day(check.dueAt) })),
     onLater: (check) => settle(check, t("keycheck.put_off")),
@@ -520,6 +540,7 @@ function show(next, redraw = null, place = null) {
 
 function showUnlock() {
   shownName = null;
+  keysShown = undefined;
   tabs.hidden = true;
   show(unlockView(), showUnlock);
 }
@@ -528,7 +549,7 @@ function showUnlock() {
 function showHelpOver(open) {
   const back = view?.node.classList.contains("help") ? null : view;
   const backRedraw = redrawView;
-  const draw = () => show(buildHelpView({ el, t, theme, guide, guideAnchor: guideAnchorProps, open, onClose: back ? () => show(back, backRedraw) : undefined }), draw);
+  const draw = () => show(buildHelpView({ el, t, theme, guide, osGuide, guideAnchor: guideAnchorProps, open, onClose: back ? () => show(back, backRedraw) : undefined }), draw);
   draw();
 }
 
@@ -574,7 +595,7 @@ function drawSyncGuide(s) {
   if (syncGuide.hidden) return;
   syncGuide.textContent = t("guide.see", { what: t(`guide.of.${place}`) });
   syncGuide.setAttribute("data-guide", place);
-  syncGuide.href = guideAddress(t.lang, theme, place);
+  syncGuide.href = placeAddress(place);
 }
 function drawSync() {
   const s = model.sync;
@@ -583,7 +604,7 @@ function drawSync() {
     syncGuide.hidden = true;
     return;
   }
-  const own = chipOf({ t, remote: model.remote, backup: model.backup });
+  const own = chipOf({ t, ...model });
   if (own) {
     syncGuide.hidden = true;
     syncChip.className = `chip ${own.kind}`;
@@ -617,7 +638,7 @@ function focusOpener(panelHash) {
   const shown = (node) => node && node.isConnected && node.getClientRects().length > 0;
   const byFk = openerFk ? [...document.querySelectorAll(`[data-fk="${CSS.escape(openerFk)}"]`)].find(shown) : null;
   const byHref = [...document.querySelectorAll("#main a[href], #detail a[href]")].find((a) => a.getAttribute("href") === panelHash && shown(a));
-  const row = document.querySelector('#main [role="option"][aria-selected="true"]');
+  const row = document.querySelector('#main [aria-selected="true"]');
   const to = byHref ?? byFk ?? row?.querySelector("a, button") ?? null;
   to?.focus();
 }
@@ -639,7 +660,7 @@ function route() {
         ...topics.map((topic) => el("li", { id: `help-${topic.id}`, role: "option", "aria-selected": topic.id === open ? "true" : "false", tabIndex: -1 },
           el("a", { href: `#/help/${topic.id}`, class: "rowbtn" }, el("span", { class: "t" }, topic.title)))));
       bindListKeys(list, (line) => line.querySelector("a")?.click());
-      const built = buildHelpView({ el, t, theme, guide, guideAnchor: guideAnchorProps, open });
+      const built = buildHelpView({ el, t, theme, guide, osGuide, guideAnchor: guideAnchorProps, open });
       const topic = built.node.querySelector(`#help-${open}`) ?? el("p", { class: "pick-note" }, t("help.pick"));
       return { node: el("div", {}, el("h1", { tabIndex: -1 }, t("view.help")), list), detail: topic, update: () => {} };
     },
@@ -651,6 +672,7 @@ function route() {
   // The same list again (a row was pressed, or the person comes back from the open item): its place in it stays (item 7).
   const place = shownName === r.name && !tabs.hidden ? listPlace(main, document.activeElement, listTop) : null;
   if (shownName !== r.name) listTop = 0;
+  if (r.name !== "keys") keysShown = undefined;
   shownName = r.name;
   show(built, route, place);
   if (before && before !== location.hash && parseRoute(before, HELP_TOPIC_IDS).form && !r.form) focusOpener(before);
@@ -703,7 +725,10 @@ async function searchItems() {
   if (session === null) return { items: topics, note: t("search.locked") };
   const names = new Map(model.projects.map((p) => [p.id, p.name]));
   const keys = model.secrets.map((s) => ({
-    group: t("view.keys"), label: refLabel(s.ref), words: [s.ref, s.service, s.name, s.description, s.envName ?? ""].join(" "), go: () => goTo(itemHash("keys", s.id), `key-${s.id}`),
+    group: t("view.keys"), label: refLabel(s.ref), words: [s.ref, s.service, s.name, s.description, s.envName ?? ""].join(" "), go: () => {
+      keysShown = undefined; // the row it points at is there whatever the keys screen was narrowed to
+      goTo(itemHash("keys", s.id), `key-${s.id}`);
+    },
   }));
   const projects = model.projects.map((p) => ({ group: t("view.projects"), label: p.name, words: [p.root ?? "", ...p.grants].join(" "), go: () => goTo(itemHash("projects", p.id), `project-${p.id}`) }));
   const entries = await loadAudit().catch(() => []);
@@ -725,7 +750,7 @@ function applyTheme(choice) {
 // D150: the always-visible link in the top bar, in this screen's language and theme.
 function drawGuideLink() {
   guideButton.textContent = t("shell.guide");
-  guideButton.href = guideAddress(t.lang, theme, "top");
+  guideButton.href = placeAddress("top");
 }
 function drawShell() {
   document.documentElement.lang = t.lang;
@@ -747,7 +772,7 @@ function drawShell() {
 }
 
 function setLanguage(lang) {
-  t = makeText(DICTS[lang], lang);
+  t = makeText(DICTS[OWN_OS][lang], lang);
   drawShell();
   if (session !== null) {
     drawTabs();
@@ -777,7 +802,9 @@ async function refresh() {
   const more = next.approvals.length > model.approvals.length;
   const countChanged = next.approvals.length !== model.approvals.length;
   model = { ...model, ...next };
-  if (changed.length === 0) return;
+  const aged = JSON.stringify(backupChoice(model)) !== choiceShown;
+  if (changed.length === 0 && !aged) return;
+  if (aged) drawBackupBand();
   drawSync();
   if (changed.includes("keyCheck")) drawKeyCheckBand();
   if (countChanged) drawTabs();
@@ -786,6 +813,11 @@ async function refresh() {
   if (more) notify(t("approvals.new"));
 }
 
+// The app does not answer: what was true a minute ago is not known to be true now, so the page does not say "done" any longer.
+function refreshFailed(err) {
+  if (dropSessionOn(err) || Date.now() - backupsReadAt < 2 * BACKUPS_MS) return;
+  takeBackups({ remote: null, backup: null });
+}
 // fromUnlock: right after the password was typed (D135 A4): a check that is due comes first, but never in place of an
 // approval link the person came to answer.
 async function start(fromUnlock = false) {
@@ -813,13 +845,13 @@ async function start(fromUnlock = false) {
   route();
   clearInterval(timer);
   timer = setInterval(() => {
-    if (!document.hidden) refresh().catch((err) => void dropSessionOn(err));
+    if (!document.hidden) refresh().catch(refreshFailed);
   }, POLL_MS);
 }
 
 // A tab that was hidden skipped its updates; it is brought up to date when it is shown again, not five seconds later.
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && session !== null && model.appState === "unlocked") refresh().catch((err) => void dropSessionOn(err));
+  if (!document.hidden && session !== null && model.appState === "unlocked") refresh().catch(refreshFailed);
 });
 
 async function boot() {
@@ -833,7 +865,7 @@ async function boot() {
   // again instead could lose a key that is on it.
   const freshGuide = (event) => {
     const link = event.target instanceof Element ? event.target.closest("a[data-guide]") : null;
-    if (link) link.href = guideAddress(t.lang, theme, link.getAttribute("data-guide"));
+    if (link) link.href = placeAddress(link.getAttribute("data-guide"));
   };
   for (const name of ["click", "auxclick", "contextmenu"]) document.addEventListener(name, freshGuide, true);
   // The two links of the page frame open the one guide window like every other guide link (ui/guide-links.js).
@@ -884,7 +916,7 @@ async function boot() {
     if (view?.node.classList.contains("help")) redrawView?.(); // the guide link carries the theme
   });
   syncChip.addEventListener("click", async () => {
-    const own = chipOf({ t, remote: model.remote, backup: model.backup });
+    const own = chipOf({ t, ...model });
     if (own) return goTo(own.href);
     try {
       model = { ...model, sync: await api("POST", "/web/sync", {}) };

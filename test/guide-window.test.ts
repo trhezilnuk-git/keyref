@@ -3,15 +3,14 @@
 // noopener link until someone has checked it there. The last test runs headless Chrome on the real web server (another port
 // than 47653, a temporary home, a fake key): five different links, one guide window, also after the app page reloads.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { createCore } from "../src/core";
 import { createSetup, forwardingSetup } from "../src/setup";
 import { startWeb } from "../src/web";
+import { startChrome } from "./helpers/chrome";
 import { makeHome } from "./helpers/core-fixture";
 import { el, type FakeElement } from "./helpers/fake-dom";
-import { removeDir } from "./helpers/remove-dir";
 import { makeWorld } from "./helpers/sync-world";
 import { en } from "./helpers/ui-text";
 setDefaultTimeout(120_000);
@@ -112,13 +111,12 @@ describe("the app and the guide policy", () => {
     expect(guide).not.toMatch(/\bopener\b/);
   });
 });
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const cleanups: (() => Promise<void> | void)[] = [];
 afterAll(async () => {
   for (const fn of cleanups.splice(0).reverse()) await fn();
 });
 describe("Chrome: five links, one guide window", () => {
-  test.skipIf(!existsSync(CHROME))("five different links use one window, also after the app page reloads", async () => {
+  test("five different links use one window, also after the app page reloads", async () => {
     const world = await makeWorld();
     cleanups.push(() => world.dispose());
     const home = makeHome(null);
@@ -130,35 +128,8 @@ describe("Chrome: five links, one guide window", () => {
     cleanups.push(() => server.close());
     expect(server.url).not.toContain(":47653");
     const accessKey = readFileSync(join(home.home, "web-access.key"), "utf8");
-    const profile = mkdtempSync(join(tmpdir(), "kr-gw-chrome-"));
-    cleanups.push(() => removeDir(profile));
-    const chrome = Bun.spawn([CHROME, "--headless=new", "--use-mock-keychain", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-gpu", "about:blank"], { stdout: "pipe", stderr: "pipe" });
-    cleanups.push(() => void chrome.kill()); // the one this test started, by its own handle
-    let devtools = "";
-    for (let i = 0; i < 100 && devtools === ""; i++) {
-      await Bun.sleep(100);
-      const portFile = join(profile, "DevToolsActivePort");
-      if (existsSync(portFile)) {
-        const [port, path] = readFileSync(portFile, "utf8").split("\n");
-        devtools = `ws://127.0.0.1:${port}${path}`;
-      }
-    }
-    expect(devtools).not.toBe("");
-    const ws = new WebSocket(devtools);
-    await new Promise((r) => (ws.onopen = r));
-    cleanups.push(() => ws.close());
-    let next = 1;
-    const waiting = new Map<number, (m: { result?: unknown; error?: { message: string } }) => void>();
-    ws.onmessage = (m) => {
-      const msg = JSON.parse(String(m.data)) as { id?: number; result?: unknown; error?: { message: string } };
-      if (msg.id !== undefined) waiting.get(msg.id)?.(msg);
-    };
-    const send = (method: string, params: object = {}, sessionId?: string): Promise<any> =>
-      new Promise((resolve, reject) => {
-        const id = next++;
-        waiting.set(id, (m) => (m.error ? reject(new Error(`${method}: ${m.error.message}`)) : resolve(m.result)));
-        ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
-      });
+    const { send, close: endChrome } = await startChrome();
+    cleanups.push(endChrome);
     const { targetId } = await send("Target.createTarget", { url: "about:blank" });
     const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
     const cmd = (method: string, params: object = {}) => send(method, params, sessionId);

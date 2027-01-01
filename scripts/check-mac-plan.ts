@@ -12,6 +12,11 @@ import { DEFAULT_WEIGHT, TEST_TIMEOUT_MS, WEIGHTS, listTestFiles, splitIntoShard
 // The files that kill a sync run at every step; their cases are split over these files so that no one file ends the whole check.
 export const MAC_WEIGHTS: Readonly<Record<string, number>> = {
   ...WEIGHTS,
+  "test/ui-keys-page.test.ts": 60,
+  "test/ui-leftovers.test.ts": 44,
+  "test/ui-live-state.test.ts": 31,
+  "test/ui-narrow.test.ts": 7,
+  "test/guide-window.test.ts": 6,
   "test/sync-kill-points.test.ts": 25,
   "test/sync-kill-points-orphan.test.ts": 60,
   "test/sync-kill-points-orphan-write.test.ts": 60,

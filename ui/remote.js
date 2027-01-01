@@ -3,6 +3,7 @@
 // refusal the reason and what to do. Nothing is sent to a repository before the person said yes.
 // The ?query of this file goes to its helper, so a test that loads the view as a module gets a module helper.
 const { buildPanel, withCode } = await import(`./shell.js${new URL(import.meta.url).search}`);
+const { backupChoice, choiceNote } = await import(`./backup-choice.js${new URL(import.meta.url).search}`);
 
 // These say the same to a person: keyref could not ask GitHub.
 const CANNOT_CHECK = ["no-gh", "signed-out", "offline", "no-access", "bad-answer", "git-blocked"];
@@ -33,12 +34,12 @@ export function whyStopped(t, { reason, repo, account }) {
   return `${why[0].toUpperCase()}${why.slice(1)}.`;
 }
 
-export function reasonNodes({ el, t, ...about }) {
-  const { title, what, todo } = reasonLines(t, about);
+export function reasonNodes({ el, t, osGuide = (render) => render(t), ...about }) {
+  const { title, what } = reasonLines(t, about);
   return [
     el("div", { class: "notice danger", role: "alert" }, el("strong", {}, title), el("p", {}, what)),
     el("h3", {}, t("remote.todo")),
-    el("ol", { class: "steps reason-todo" }, todo.map((line) => el("li", {}, withCode(el, line)))),
+    osGuide((said) => el("ol", { class: "steps reason-todo" }, reasonLines(said, about).todo.map((line) => el("li", {}, withCode(el, line))))),
   ];
 }
 
@@ -71,7 +72,7 @@ const addressInput = (el, t) => el("input", { type: "text", inputmode: "url", au
  * as `remote`: null until the person said "this is my account".
  * @param {Record<string, any>} deps onChange(): the state changed; onLocal(): "store only on this computer and go on"
  */
-export function buildAddressCard({ el, t, field, api, messageOf, guide = () => null, onChange = () => {}, onLocal = () => {} }) {
+export function buildAddressCard({ el, t, field, api, messageOf, guide = () => null, osGuide, onChange = () => {}, onLocal = () => {} }) {
   let state = { kind: "empty" };
   let turn = 0; // goes up when the address changes: an answer about the old one is not shown
   const input = addressInput(el, t);
@@ -101,7 +102,7 @@ export function buildAddressCard({ el, t, field, api, messageOf, guide = () => n
     onChange();
   }
   function resultNodes() {
-    if (state.kind === "refused") return [...reasonNodes({ el, t, ...state, where: "field" }), el("p", { class: "hint" }, t("remote.refused_hint"))];
+    if (state.kind === "refused") return [...reasonNodes({ el, t, osGuide, ...state, where: "field" }), el("p", { class: "hint" }, t("remote.refused_hint"))];
     if (state.kind !== "asked" && state.kind !== "mine") return [];
     const { account, repo, vault } = state.probe;
     const row = vault === "none" ? [t("remote.vault_none"), t("remote.vault_none_note"), false] : [t("remote.vault_found"), t("remote.vault_found_note"), true];
@@ -182,11 +183,12 @@ export function remoteLine(t, remote) {
  * @param {Record<string, any>} deps
  */
 export function buildRemoteSettings(deps) {
-  const { el, t, field, accountName, nextFieldId, api, messageOf, dropSessionOn, saveBlocked, notify, setRemote, guide = () => null, form = null } = deps;
+  const { el, t, field, accountName, nextFieldId, api, messageOf, dropSessionOn, saveBlocked, notify, setRemote, guide = () => null, osGuide, form = null } = deps;
   const go = (hash) => { location.hash = hash; };
   const back = () => go("#/settings/github");
   const slot = el("div", {});
   const remote = () => deps.model.remote ?? null;
+  const choice = () => backupChoice(deps.model);
   const panel = (opts) => buildPanel({ el, t, field, accountName, nextFieldId, messageOf, saveBlocked, ...opts, onError: (err) => err === HOLD || dropSessionOn(err) || opts.onError?.(err) === true });
   const done = (status, text) => {
     setRemote(status);
@@ -215,7 +217,7 @@ export function buildRemoteSettings(deps) {
     const refuse = (reason, about) => {
       forget();
       check.textContent = t("remote.recheck");
-      result.replaceChildren(...reasonNodes({ el, t, reason, ...about, where: "field" }));
+      result.replaceChildren(...reasonNodes({ el, t, osGuide, reason, ...about, where: "field" }));
     };
     async function look() {
       const address = input.value.trim();
@@ -277,10 +279,13 @@ export function buildRemoteSettings(deps) {
 
   // ---- off ----
   function offPanel() {
-    const folder = deps.model.backup?.folder ?? null;
-    const files = folder
-      ? el("div", { class: "notice" }, el("strong", {}, t("remote.off_files_on")), el("p", {}, t("remote.off_files_on_body", { folder: folder.dir })))
-      : el("div", { class: "notice warn" }, el("strong", {}, t("remote.off_files_off")), el("p", {}, t("remote.off_files_off_body")));
+    const other = choice().files;
+    const box = (cls, title, body) => el("div", { class: cls }, el("strong", {}, title), el("p", {}, body));
+    const files = other === "done"
+      ? box("notice", t("remote.off_files_on"), t("remote.off_files_on_body", { folder: deps.model.backup.folder.dir }))
+      : other === "off"
+        ? box("notice warn", t("remote.off_files_off"), t("remote.off_files_off_body"))
+        : box("notice warn", t(other === "unread" ? "backup.unread" : "remote.off_files_weak"), t("remote.off_files_weak_body"));
     return panel({
       title: t("remote.off_title"),
       intro: [el("p", {}, t("remote.off_lede")), files],
@@ -367,7 +372,7 @@ export function buildRemoteSettings(deps) {
       facts(status, on ? "remote.on" : "remote.stopped", on ? "badge ok" : "badge warn"),
       on && status.checkedAt ? stepList({ el, t }) : null,
       on && status.inherited && status.account ? el("div", { class: "notice" }, el("p", {}, t("remote.inherited", status))) : null,
-      ...(on ? [] : reasonNodes({ el, t, ...status })),
+      ...(on ? [] : reasonNodes({ el, t, osGuide, ...status })),
       !on && REMEMBERED.includes(status.reason) ? el("p", { class: "hint" }, t("remote.remembered")) : null,
       on ? null : guide("remote.stopped"),
       said,
@@ -377,30 +382,31 @@ export function buildRemoteSettings(deps) {
   function offNodes() {
     const refused = deps.model.refused ?? null;
     return [
-      ...(refused ? [el("div", { class: "notice warn" }, el("p", {}, t("setup.remote_failed"))), ...reasonNodes({ el, t, ...refused })] : []),
+      ...(refused ? [el("div", { class: "notice warn" }, el("p", {}, t("setup.remote_failed"))), ...reasonNodes({ el, t, osGuide, ...refused })] : []),
       el("dl", { class: "facts" }, el("dt", {}, t("remote.status")), el("dd", {}, el("span", { class: "badge" }, t("remote.off")))),
       el("p", { class: "lede" }, t("remote.off_note")),
       guide("setup.github"),
-      el("div", { class: "actions" }, el("a", { class: "btn primary", href: "#/settings/github/change" }, t("remote.turn_on"))),
+      el("div", { class: "actions" }, el("a", { class: choice().files === "done" ? "btn" : "btn primary", href: "#/settings/github/change" }, t("remote.turn_on"))),
     ].filter(Boolean);
   }
 
+  const state = () => JSON.stringify([remote(), choice()]);
   let shown = "";
   function draw(said = null) {
     const status = remote();
-    shown = JSON.stringify(status);
+    shown = state();
     const title = el("h2", {}, t("remote.title"));
     if (status === null) return slot.replaceChildren(title, el("p", { class: "error" }, t("remote.unread")));
     if (form === "change") return slot.replaceChildren(changePanel());
     if (form === "off" && status.mode !== "off") return slot.replaceChildren(offPanel());
     const kept = document.activeElement?.dataset?.fk;
-    slot.replaceChildren(title, ...(status.mode === "off" ? offNodes() : status.reason === "ask" ? askNodes(status) : statusNodes(status)));
+    slot.replaceChildren(title, choiceNote({ el, t, choice: choice(), side: "github" }), ...(status.mode === "off" ? offNodes() : status.reason === "ask" ? askNodes(status) : statusNodes(status)));
     if (said !== null) for (const line of slot.querySelectorAll(".hint")) if (line.getAttribute?.("role") === "status") line.textContent = said;
     if (kept) slot.querySelector(`[data-fk="${kept}"]`)?.focus();
   }
   // A panel holds an address or a password: it stays, whatever the poll brings.
   const update = () => {
-    if (slot.querySelector("form.panel") || JSON.stringify(remote()) === shown) return;
+    if (slot.querySelector("form.panel") || state() === shown) return;
     draw();
   };
   draw();
