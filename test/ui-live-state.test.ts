@@ -1,8 +1,7 @@
 // The real page, left open: what it says about the backups follows what is true now (D185), and every link into the guide
 // follows the picked system. The answers of the server are made up; the clock of the page is moved on instead of waiting.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync } from "node:fs";
-import { CHROME, openAppPage, type AppPage } from "./helpers/app-page";
+import { openAppPage, type AppPage } from "./helpers/app-page";
 import { ko } from "./helpers/ui-text";
 
 setDefaultTimeout(60_000);
@@ -20,7 +19,7 @@ const MARK = (id: string): string => `[...document.querySelectorAll("#settings-$
 const BAND = `[...document.querySelectorAll("#backup-band [data-alert]")].map((n) => n.dataset.alert).join()`;
 const LINKS = `[...document.querySelectorAll('a[href^="/guide"]:not([hidden])')].map((a) => a.getAttribute("href"))`;
 
-describe.skipIf(!existsSync(CHROME))("the page that stays open, in Chrome", () => {
+describe("the page that stays open, in Chrome", () => {
   let page: AppPage;
   beforeAll(async () => {
     page = await openAppPage({ replies: { "GET /web/remote": OFF, "GET /web/backup": backup(), "GET /web/sync": SENT } });

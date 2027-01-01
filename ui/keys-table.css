@@ -56,7 +56,7 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  padding: 0.5rem;
+  padding: 0.5rem 0.35rem;
   text-align: left;
   vertical-align: bottom;
   white-space: nowrap;
@@ -91,7 +91,7 @@
 }
 
 .keys-table td {
-  padding: 0.35rem 0.5rem;
+  padding: 0.35rem;
   vertical-align: top;
   border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
@@ -159,17 +159,17 @@
   margin: 0 0.25rem 0.15rem 0;
 }
 
-.keys-table th.k-name { width: 33%; }
-.keys-table th.k-ref { width: 14%; }
-.keys-table th.k-env { width: 15%; }
-.keys-table th.k-projects { width: 10%; }
-.keys-table th.k-when { width: 14%; }
+.keys-table th.k-name { width: 36.5%; }
+.keys-table th.k-ref { width: 12%; }
+.keys-table th.k-env { width: 14.5%; }
+.keys-table th.k-projects { width: 8.5%; }
+.keys-table th.k-when { width: 14.5%; }
 
 /* "Copy stand-in key" and a date with its month in letters are longer */
-:lang(en) .keys-table th.k-name { width: 29%; }
+:lang(en) .keys-table th.k-name { width: 28.5%; }
 :lang(en) .keys-table th.k-ref { width: 19%; }
 :lang(en) .keys-table th.k-env { width: 14%; }
-:lang(en) .keys-table th.k-when { width: 15%; }
+:lang(en) .keys-table th.k-projects { width: 9.5%; }
 
 .copy-ref {
   min-height: 1.75rem;
@@ -178,7 +178,7 @@
 }
 
 .keys-table .copy-ref {
-  padding: 0 0.4rem;
+  padding: 0 0.35rem;
   font-size: 0.75rem;
   white-space: nowrap;
 }
@@ -195,33 +195,38 @@ mark {
   color: var(--warn-ink);
 }
 
-@container keys-table (max-width: 679px) {
+/* The widths leave room for a scroll bar of 15px (Windows, a Mac with a mouse): the same columns show with it and without it. */
+@container keys-table (max-width: 659px) {
   .k-env {
     display: none;
   }
 
-  .keys-table th.k-name { width: 37%; }
-  .keys-table th.k-ref { width: 16%; }
-  .keys-table th.k-projects { width: 12%; }
-  .keys-table th.k-when { width: 17%; }
+  .keys-table th.k-name { width: 40.5%; }
+  .keys-table th.k-ref { width: 14.5%; }
+  .keys-table th.k-projects { width: 10.5%; }
+  .keys-table th.k-when { width: 17.5%; }
 
-  :lang(en) .keys-table th.k-name { width: 30%; }
-  :lang(en) .keys-table th.k-ref { width: 23%; }
+  :lang(en) .keys-table th.k-name { width: 29.5%; }
+  :lang(en) .keys-table th.k-ref { width: 23.5%; }
+  :lang(en) .keys-table th.k-projects { width: 11.5%; }
   :lang(en) .keys-table th.k-when { width: 18%; }
 }
 
-@container keys-table (max-width: 559px) {
+@container keys-table (max-width: 539px) {
   .k-projects {
     display: none;
   }
 
-  .keys-table th.k-ref { width: 18%; }
-  :lang(en) .keys-table th.k-ref { width: 25%; }
-  .keys-table th.k-when,
-  :lang(en) .keys-table th.k-when { width: 21%; }
+  .keys-table th.k-name { width: 44%; }
+  .keys-table th.k-ref { width: 16.5%; }
+  .keys-table th.k-when { width: 20%; }
+
+  :lang(en) .keys-table th.k-name { width: 34%; }
+  :lang(en) .keys-table th.k-ref { width: 26%; }
+  :lang(en) .keys-table th.k-when { width: 20%; }
 }
 
-@container keys-table (max-width: 439px) {
+@container keys-table (max-width: 479px) {
   .keys-table table,
   .keys-table tbody {
     display: block;

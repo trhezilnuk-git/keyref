@@ -1,10 +1,9 @@
 // S08-6: three leftovers, measured in the real page at 1440 and 390 wide. The record shows new entries while it is open and keeps
 // the place and the chosen entry; help on a narrow screen goes back to its topics; a press on a row at the edge does not move the list.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync } from "node:fs";
 import { fakeValue, registerProject } from "./helpers/core-fixture";
 import { ko } from "./helpers/ui-text";
-import { CHROME, openAppPage, type AppPage } from "./helpers/app-page";
+import { openAppPage, type AppPage } from "./helpers/app-page";
 
 setDefaultTimeout(60_000);
 const SIZES = [["1440", 1440, 700], ["390", 390, 700]] as const;
@@ -25,7 +24,7 @@ const FIRST_IN_VIEW = `(() => { const top = document.getElementById("main").getB
   const row = [...document.querySelectorAll('#main [role="option"]')].find((r) => r.getBoundingClientRect().bottom > top);
   return { id: row.id, y: row.getBoundingClientRect().top }; })()`;
 
-describe.skipIf(!existsSync(CHROME))("the leftovers of the screen, in Chrome", () => {
+describe("the leftovers of the screen, in Chrome", () => {
   let page: AppPage;
   let use: () => Promise<void>;
   beforeAll(async () => {

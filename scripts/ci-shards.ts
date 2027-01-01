@@ -35,6 +35,12 @@ export const WEIGHTS: Readonly<Record<string, number>> = {
   "test/sync.test.ts": 85,
   "test/cli-exe-pipe.test.ts": 83,
   "test/sync-recovery.test.ts": 82,
+  // The screen tests in Chrome: no Windows log yet, about twice their seconds on macOS.
+  "test/ui-keys-page.test.ts": 120,
+  "test/ui-leftovers.test.ts": 80,
+  "test/ui-live-state.test.ts": 60,
+  "test/ui-narrow.test.ts": 14,
+  "test/guide-window.test.ts": 12,
   "test/setup.test.ts": 64,
   "test/web.test.ts": 49,
   "test/daemon.test.ts": 47,

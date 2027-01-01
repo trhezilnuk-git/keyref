@@ -5,7 +5,7 @@ import { openAppPage, type AppPage } from "./helpers/app-page";
 import { fakeValue, registerProject } from "./helpers/core-fixture";
 import { en, ko } from "./helpers/ui-text";
 
-setDefaultTimeout(60_000);
+setDefaultTimeout(180_000); // many screens in one test, and a Windows runner is slower
 
 const MAIN = `document.getElementById("main")`;
 const ROWS = `[...document.querySelectorAll("#main tbody tr")]`;
@@ -48,7 +48,7 @@ describe("the keys screen, in Chrome", () => {
   let long = "";
 
   beforeAll(async () => {
-    page = await openAppPage();
+    page = await openAppPage({ wideBars: true });
     const { project } = await registerProject(page.core, "shop-web", "/tmp/kr-shop-web");
     for (let n = 1; n < COUNT - USUAL.length; n++) {
       await page.core.store(project, { service: `made-up-${n % 7}`, name: `key-${n}`, value: fakeValue(), description: `made up ${n}`, envName: n % 2 ? `MADE_UP_${n}` : null, source: n === 5 ? "chat" : "file" });
@@ -61,6 +61,11 @@ describe("the keys screen, in Chrome", () => {
     long = await page.js<string>(`${ROWS}.find((r) => r.textContent.includes("${LONG}")).id.slice(4)`);
   });
   afterAll(() => page?.close());
+
+  test("the bars of this page take room, as on Windows", async () => {
+    await open(1440);
+    expect(await page.js<number>(`${MAIN}.offsetWidth - ${MAIN}.clientWidth`)).toBeGreaterThanOrEqual(15);
+  });
 
   const open = async (width: number, height = 800, hash = "#/keys"): Promise<void> => {
     await page.size(width, height);
@@ -89,7 +94,7 @@ describe("the keys screen, in Chrome", () => {
   });
 
   // D184: more keys at a glance. 56px: the name, one line about it, and the space around them.
-  test.each([["ko", 1440, 57], ["en", 1440, 57], ["ko", 1200, 57], ["en", 1200, 79]] as const)("%s %i: a usual key is at most %ipx high, the head one line, and no word is broken", async (lang, width, most) => {
+  test.each([["ko", 1440, 57], ["en", 1440, 57], ["ko", 1200, 57], ["en", 1200, 79], ["ko", 768, 57], ["en", 768, 79], ["ko", 540, 57], ["en", 540, 79]] as const)("%s %i: a usual key is at most %ipx high, the head one line, and no word is broken", async (lang, width, most) => {
     await page.js(`document.querySelector('#lang button[data-value="${lang}"]').click()`);
     try {
       await open(width);
@@ -219,7 +224,7 @@ describe("the right column at 360px and 432px, in the fuller states", () => {
   const states = { on: github, stopped: { ...github, mode: "stopped", reason: "moved" } };
 
   test.each(["ko", "en"] as const)("%s: settings, restore, GitHub and the two values fit", async (lang) => {
-    const page = await openAppPage({ lang, replies });
+    const page = await openAppPage({ lang, replies, wideBars: true });
     try {
       await page.size(1200, 800);
       const bad: [string, string[]][] = [];
@@ -258,7 +263,7 @@ describe("the right column at 360px and 432px, in the fuller states", () => {
   });
 
   test.each(["ko", "en"] as const)("%s: the screens of the first setup fit", async (lang) => {
-    const page = await openAppPage({ state: "setup", lang });
+    const page = await openAppPage({ state: "setup", lang, wideBars: true });
     try {
       const t = lang === "ko" ? ko : en;
       const press = async (key: string): Promise<void> => {
