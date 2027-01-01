@@ -9,14 +9,14 @@ function row(id: string, open = false): Row {
   const r: Row = {
     id, open, focusedWith: [], button: { tag: "button", focus: (o) => void r.focusedWith.push(o) },
     querySelector: (s) => (s === "button, a" ? r.button : null),
-    closest: (s) => (s === '[role="option"]' ? r : null),
+    closest: (s) => (s === '[aria-selected]' ? r : null),
   };
   return r;
 }
 function list(rows: Row[]) {
   const main = {
     scrollTop: 0,
-    querySelector: (s: string) => (s === '[role="option"][aria-selected="true"]' ? (rows.find((r) => r.open) ?? null) : null),
+    querySelector: (s: string) => (s === '[aria-selected="true"]' ? (rows.find((r) => r.open) ?? null) : null),
   };
   const doc = { getElementById: (id: string) => rows.find((r) => r.id === id) ?? null };
   return { main, doc };
@@ -24,7 +24,7 @@ function list(rows: Row[]) {
 describe("the place in a list", () => {
   test("a press on a row keeps how far the list was scrolled and gives the focus back to that row", () => {
     const old = list([row("key-a"), row("key-b"), row("key-c")]);
-    const place = shell.listPlace(old.main, { closest: (s: string) => (s === '[role="option"]' ? { id: "key-c" } : null) }, 480);
+    const place = shell.listPlace(old.main, { closest: (s: string) => (s === '[aria-selected]' ? { id: "key-c" } : null) }, 480);
     expect(place).toEqual({ top: 480, rowId: "key-c" });
     const rows = [row("key-a"), row("key-b"), row("key-c", true)]; // the list built again, key-c open
     const fresh = list(rows);

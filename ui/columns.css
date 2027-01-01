@@ -10,7 +10,7 @@ body {
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: 14rem 22rem minmax(29rem, 1fr);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 5fr) minmax(0, 3fr); /* D182: the contents never push a column wider */
 }
 
 .col {
@@ -220,5 +220,14 @@ body:not([data-cols]) .detail {
   .starter-below {
     display: block;
     margin-top: 1.5rem;
+  }
+}
+
+/* The list is under the middle of the window now: the notice goes over the empty end of the menu, not over the last row. */
+@media (min-width: 1200px) {
+  #status {
+    left: 10vw;
+    width: max-content;
+    max-width: calc(20vw - 2rem);
   }
 }

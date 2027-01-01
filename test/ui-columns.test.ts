@@ -124,7 +124,7 @@ describe("three columns and addresses", () => {
     expect(html).toMatch(/<section[^>]*class="[^"]*detail/);
     expect(html).toContain('href="/assets/columns.css"');
     expect(webTs).toContain('["/assets/columns.css", { body: columnsCss, type: "text/css; charset=utf-8" }]');
-    expect(ui("columns.css")).toContain("grid-template-columns: 14rem 22rem minmax(29rem, 1fr)");
+    expect(ui("columns.css")).toContain("grid-template-columns: minmax(0, 2fr) minmax(0, 5fr) minmax(0, 3fr)");
   });
 
   test("an address names the selected item for every menu", () => {
@@ -138,10 +138,9 @@ describe("three columns and addresses", () => {
 
   test("the list is a row to pick, and the actions of that item live in the detail the view returns", () => {
     const keys = ui("keys-view.js");
-    expect(keys).toContain('role: "option"');
     expect(keys).toContain("detail:");
-    expect(keys).toMatch(/const row = \(s\) =>[\s\S]*?return el\("li"[\s\S]*?\);/);
-    const row = /const row = \(s\) =>[\s\S]*?return el\("li"[\s\S]*?\);/.exec(keys)?.[0] ?? "";
+    const row = /export function rowOf\([\s\S]*?\n}\n/.exec(ui("keys-table.js"))?.[0] ?? "";
+    expect(row).toContain('"aria-selected"');
     expect(row).not.toContain("copyDialog");
     expect(row).not.toContain("class: \"actions\"");
     expect(keys).toMatch(/picked[\s\S]*"copy"/);
@@ -173,8 +172,8 @@ describe("three columns and addresses", () => {
         when: (iso: string) => iso, refLabel: (ref: string) => ref, copyValue: async () => {}, nextFieldId: () => 1, startAdd: () => {},
         gettingStarted: () => null, ApiError: Error, selectedId: null,
       });
-      const row = view.node.querySelector("li") as FakeElement;
-      expect(row.props.role).toBe("option");
+      const row = view.node.all().find((n: FakeElement) => n.props.id === "key-s1") as FakeElement;
+      expect(row.props.role).toBe("row");
       expect(row.querySelector(".actions")).toBeNull();
       await row.fire("click");
       expect(hashes.at(-1)).toBe("#/keys/s1");

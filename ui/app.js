@@ -293,7 +293,8 @@ async function copyValue(id, password, conflict) {
 }
 
 // ---------- views (their own files; this step only moves them) ----------
-const keysView = (id, form, query) => buildKeysView(currentDeps({ selectedId: id, form, query }));
+let keysShown; // what is looked for on the keys screen, and its order: kept while that screen is built again, gone with it
+const keysView = (id, form, query) => buildKeysView(currentDeps({ selectedId: id, form, query, keysShown, keepKeysShown: (state) => { keysShown = state; } }));
 const approvalsView = (pick, form) => buildApprovalsView(currentDeps({ pick, form }));
 const projectsView = (id, form) => buildProjectsView(currentDeps({ selectedId: id, form }));
 const auditView = (id) => buildAuditView(currentDeps({ selectedId: id }));
@@ -520,6 +521,7 @@ function show(next, redraw = null, place = null) {
 
 function showUnlock() {
   shownName = null;
+  keysShown = undefined;
   tabs.hidden = true;
   show(unlockView(), showUnlock);
 }
@@ -617,7 +619,7 @@ function focusOpener(panelHash) {
   const shown = (node) => node && node.isConnected && node.getClientRects().length > 0;
   const byFk = openerFk ? [...document.querySelectorAll(`[data-fk="${CSS.escape(openerFk)}"]`)].find(shown) : null;
   const byHref = [...document.querySelectorAll("#main a[href], #detail a[href]")].find((a) => a.getAttribute("href") === panelHash && shown(a));
-  const row = document.querySelector('#main [role="option"][aria-selected="true"]');
+  const row = document.querySelector('#main [aria-selected="true"]');
   const to = byHref ?? byFk ?? row?.querySelector("a, button") ?? null;
   to?.focus();
 }
@@ -651,6 +653,7 @@ function route() {
   // The same list again (a row was pressed, or the person comes back from the open item): its place in it stays (item 7).
   const place = shownName === r.name && !tabs.hidden ? listPlace(main, document.activeElement, listTop) : null;
   if (shownName !== r.name) listTop = 0;
+  if (r.name !== "keys") keysShown = undefined;
   shownName = r.name;
   show(built, route, place);
   if (before && before !== location.hash && parseRoute(before, HELP_TOPIC_IDS).form && !r.form) focusOpener(before);
@@ -703,7 +706,10 @@ async function searchItems() {
   if (session === null) return { items: topics, note: t("search.locked") };
   const names = new Map(model.projects.map((p) => [p.id, p.name]));
   const keys = model.secrets.map((s) => ({
-    group: t("view.keys"), label: refLabel(s.ref), words: [s.ref, s.service, s.name, s.description, s.envName ?? ""].join(" "), go: () => goTo(itemHash("keys", s.id), `key-${s.id}`),
+    group: t("view.keys"), label: refLabel(s.ref), words: [s.ref, s.service, s.name, s.description, s.envName ?? ""].join(" "), go: () => {
+      keysShown = undefined; // the row it points at is there whatever the keys screen was narrowed to
+      goTo(itemHash("keys", s.id), `key-${s.id}`);
+    },
   }));
   const projects = model.projects.map((p) => ({ group: t("view.projects"), label: p.name, words: [p.root ?? "", ...p.grants].join(" "), go: () => goTo(itemHash("projects", p.id), `project-${p.id}`) }));
   const entries = await loadAudit().catch(() => []);

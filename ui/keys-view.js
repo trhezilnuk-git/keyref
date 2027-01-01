@@ -2,6 +2,7 @@
 // app.js hands over el, t and the rest. A value is never drawn: copy sends it to the clipboard only.
 // The ?query of this file goes to its helpers, so a test that loads the view as a module gets module helpers.
 const { buildPanel, panelHash } = await import(`./shell.js${new URL(import.meta.url).search}`);
+const { START, chipName, chipsOf, chosenChip, copyRefButton, headOf, projectsOf, rowOf, shownKeys } = await import(`./keys-table.js${new URL(import.meta.url).search}`);
 const { deviceLine } = await import(`./device-label.js${new URL(import.meta.url).search}`);
 
 export function buildKeysView(deps) {
@@ -171,38 +172,40 @@ export function buildKeysView(deps) {
     }).form;
   }
 
-  const search = el("input", { type: "search", autocomplete: "off" });
-  const list = el("ul", { class: "rows", role: "listbox", "aria-label": t("view.keys") });
+  let state = deps.keysShown ?? START;
+  const setState = (patch) => {
+    state = { ...state, ...patch };
+    deps.keepKeysShown?.(state); // for the next time this screen is built: a press on a row does that
+    update();
+  };
+  const search = el("input", { type: "search", autocomplete: "off", value: state.find });
+  const chips = el("div", { class: "onlys", role: "group", "aria-label": t("keys.only") });
+  const head = el("thead", { role: "rowgroup" });
+  const rows = el("tbody", { role: "rowgroup" });
+  const list = el("div", { class: "keys-table" }, el("table", { role: "grid", "aria-label": t("view.keys") }, head, rows));
   const detailSlot = el("div");
   const openAdd = () => startAdd(() => go("#/keys/new"));
   const addButton = (fk) => el("button", { type: "button", class: "btn primary", "data-fk": fk, on: { click: openAdd } }, t("add.title"));
   const toolbarAdd = addButton("add");
   const emptyText = el("p", {});
   const emptyAdd = addButton("add-empty");
-  const empty = el("div", { class: "empty" }, emptyText, emptyAdd);
+  const clear = el("button", { type: "button", class: "btn", "data-fk": "keys-clear", on: { click: () => {
+    search.value = "";
+    setState({ find: "", only: "all" });
+    search.focus(); // this button is gone now
+  } } }, t("keys.clear"));
+  const empty = el("div", { class: "empty" }, emptyText, emptyAdd, clear);
+  const whyEmpty = () => {
+    if (deps.model.secrets.length === 0) return t("keys.empty");
+    const only = chosenChip(state, deps.model);
+    if (only === "all") return t("keys.no_match");
+    return t(state.find.trim() === "" ? "keys.none_only" : "keys.none_both", { only: chipName(t, only) });
+  };
   const count = el("p", { class: "hint", role: "status" });
   // Getting started sits in the right column while nothing is picked (D161); below 1200 that column is hidden then, so a
   // second copy under the list shows instead. CSS shows one of the two.
   const gettingStarted = el("div", { class: "starter-below" });
   const starter = (idSuffix) => deps.gettingStarted({ el, t, secrets: deps.model.secrets, projects: deps.model.projects, idSuffix });
-  const matches = (s) => {
-    const needle = search.value.trim().toLowerCase();
-    return needle === "" || [s.ref, s.service, s.name, s.description, s.envName ?? ""].some((part) => part.toLowerCase().includes(needle));
-  };
-  const row = (s) => {
-    const label = refLabel(s.ref);
-    const open = () => go(`#/keys/${encodeURIComponent(s.id)}`);
-    return el("li", { id: `key-${s.id}`, role: "option", "aria-selected": s.id === selectedId ? "true" : "false", tabIndex: -1, on: { click: open, keydown: (event) => { if (event.key === "Enter") open(); } } },
-      el("button", { type: "button", class: "rowbtn" },
-        el("span", { class: "t" }, label),
-        el("span", { class: "s ref" }, s.ref),
-        el("span", { class: "s" }, s.description),
-        el("span", { class: "badges" },
-          s.envName ? badge(t("keys.badge_env", { name: s.envName })) : null,
-          s.exposed ? badge(t("keys.badge_exposed"), true) : null,
-          s.conflicts.length > 0 ? badge(t("keys.badge_conflicts", { n: t.number(s.conflicts.length) }), true) : null,
-          badge(t("keys.badge_updated", { when: when(s.updatedAt) })))));
-  };
   const formOf = (picked) => {
     if (form === "new") return addPanel();
     if (!picked) return null;
@@ -212,8 +215,8 @@ export function buildKeysView(deps) {
     if (form === "conflict" && picked.conflicts.length > 0) return conflictPanel(picked);
     return null;
   };
-  const drawDetail = (shown) => {
-    const picked = shown.find((s) => s.id === selectedId) ?? deps.model.secrets.find((s) => s.id === selectedId) ?? null;
+  const drawDetail = () => {
+    const picked = deps.model.secrets.find((s) => s.id === selectedId) ?? null;
     const open = formOf(picked);
     if (open) {
       detailSlot.replaceChildren(open);
@@ -224,12 +227,13 @@ export function buildKeysView(deps) {
       return;
     }
     const label = refLabel(picked.ref);
+    const users = projectsOf(picked, deps.model.projects);
     const act = (text, next, extra = "") => el("a", {
       href: panelHash("keys", picked.id, next), class: `btn ${extra}`.trim(), "data-fk": `${text}:${picked.id}`, "aria-label": `${label} ${text}`,
     }, text);
     detailSlot.replaceChildren(el("section", {},
       el("h2", {}, label),
-      el("p", { class: "ref" }, picked.ref),
+      el("p", { class: "ref-line" }, el("span", { class: "ref" }, picked.ref), copyRefButton(deps, picked, "ref-side")),
       el("p", {}, picked.description),
       el("div", { class: "badges" },
         picked.envName ? badge(t("keys.badge_env", { name: picked.envName })) : null,
@@ -241,27 +245,34 @@ export function buildKeysView(deps) {
         act(t("key.edit"), "edit"),
         picked.exposed ? act(t("key.replace"), "edit", "primary") : null,
         picked.conflicts.length > 0 ? act(t("key.resolve"), "conflict", "primary") : null,
-        act(t("key.delete"), "delete"))));
+        act(t("key.delete"), "delete")),
+      el("h3", {}, t("keys.used_by")),
+      users.length === 0 ? el("p", { class: "hint" }, t("keys.used_by_none"))
+        : el("ul", { class: "plain" }, users.map((p) => el("li", {}, el("a", { href: `#/projects/${encodeURIComponent(p.id)}`, "data-fk": `project:${p.id}` }, p.name))))));
   };
   const update = () => {
-    const shown = deps.model.secrets.filter(matches);
+    const shown = shownKeys(state, deps.model, refLabel);
+    const open = (s) => () => go(`#/keys/${encodeURIComponent(s.id)}`);
     redraw(gettingStarted, () => [starter("")].filter(Boolean));
-    redraw(list, () => shown.map(row));
+    redraw(chips, () => chipsOf({ el, t, setState }, state, deps.model));
+    redraw(head, () => [headOf({ el, t, setState }, state)]);
+    redraw(rows, () => shown.map((s) => rowOf(deps, state, s, { selected: s.id === selectedId, users: projectsOf(s, deps.model.projects).length, open: open(s) })));
     count.textContent = deps.model.secrets.length === 0 ? "" : t("keys.count", { total: t.number(deps.model.secrets.length), shown: t.number(shown.length) });
-    emptyText.textContent = deps.model.secrets.length === 0 ? t("keys.empty") : t("keys.no_match");
+    emptyText.textContent = whyEmpty();
+    clear.hidden = deps.model.secrets.length === 0;
     emptyAdd.hidden = deps.model.secrets.length > 0;
     toolbarAdd.hidden = deps.model.secrets.length === 0;
     empty.hidden = shown.length > 0;
     list.hidden = shown.length === 0;
     if (detailSlot.querySelector("form.panel") && form) return;
-    drawDetail(shown);
+    drawDetail();
   };
-  search.addEventListener("input", update);
-  bindListKeys?.(list, (row) => row.click());
-  // title, short text, Add key, find, list: the first row is in view at 1440x900
+  search.addEventListener("input", () => setState({ find: search.value }));
+  bindListKeys?.(rows, (row) => row.click());
+  // title, short text, Add key, find, chips, list: the first row is in view at 1440x900
   const node = el("div", {}, el("h1", { tabIndex: -1 }, t("view.keys")),
     el("p", { class: "lede" }, t("keys.lede")),
-    el("div", { class: "toolbar" }, toolbarAdd), field(t("keys.filter"), search), count, list, empty, gettingStarted);
+    el("div", { class: "toolbar" }, toolbarAdd), field(t("keys.filter"), search), chips, count, list, empty, gettingStarted);
   update();
   return { node, detail: detailSlot, update, busy: () => Boolean(detailSlot.querySelector("form.panel")) };
 }

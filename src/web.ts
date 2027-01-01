@@ -24,6 +24,8 @@ import indexHtml from "../ui/index.html" with { type: "text" };
 import keyCheckJs from "../ui/keycheck.js" with { type: "text" };
 import passwordJs from "../ui/password.js" with { type: "text" };
 import setupJs from "../ui/setup.js" with { type: "text" };
+import keysTableCss from "../ui/keys-table.css" with { type: "text" };
+import keysTableJs from "../ui/keys-table.js" with { type: "text" };
 import keysViewJs from "../ui/keys-view.js" with { type: "text" };
 import approvalsViewJs from "../ui/approvals-view.js" with { type: "text" };
 import projectsViewJs from "../ui/projects-view.js" with { type: "text" };
@@ -83,6 +85,7 @@ const STATIC_FILES: ReadonlyMap<string, { body: string; type: string; csp?: stri
   ["/assets/app.css", { body: appCss, type: "text/css; charset=utf-8" }],
   ["/assets/bar.css", { body: barCss, type: "text/css; charset=utf-8" }],
   ["/assets/columns.css", { body: columnsCss, type: "text/css; charset=utf-8" }],
+  ["/assets/keys-table.css", { body: keysTableCss, type: "text/css; charset=utf-8" }],
   ["/assets/shell.js", { body: shellJs, type: "text/javascript; charset=utf-8" }],
   ["/assets/setup.js", { body: setupJs, type: "text/javascript; charset=utf-8" }],
   ["/assets/password.js", { body: passwordJs, type: "text/javascript; charset=utf-8" }],
@@ -99,6 +102,7 @@ const STATIC_FILES: ReadonlyMap<string, { body: string; type: string; csp?: stri
   ["/assets/restore-view.js", { body: restoreViewJs, type: "text/javascript; charset=utf-8" }],
   ["/assets/guide-links.js", { body: guideLinksJs, type: "text/javascript; charset=utf-8" }],
   ["/assets/card.js", { body: cardJs, type: "text/javascript; charset=utf-8" }],
+  ["/assets/keys-table.js", { body: keysTableJs, type: "text/javascript; charset=utf-8" }],
   ["/assets/keys-view.js", { body: keysViewJs, type: "text/javascript; charset=utf-8" }],
   ["/assets/approvals-view.js", { body: approvalsViewJs, type: "text/javascript; charset=utf-8" }],
   ["/assets/projects-view.js", { body: projectsViewJs, type: "text/javascript; charset=utf-8" }],

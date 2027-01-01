@@ -36,11 +36,12 @@ describe("the keys columns", () => {
       const inside = [n, ...n.all()];
       if (inside.some((x) => x.props["data-fk"] === "add")) return "add";
       if (inside.some((x) => x.tag === "input" && x.props.type === "search")) return "find";
-      if (n.tag === "ul") return "list";
+      if (n.props.class === "onlys") return "chips";
+      if (n.props.class === "keys-table") return "list";
       if (n.props.class === "starter-below") return "starter";
       return null;
     }).filter(Boolean);
-    expect(order).toEqual(["title", "text", "add", "find", "list", "starter"]);
+    expect(order).toEqual(["title", "text", "add", "find", "chips", "list", "starter"]);
   });
 
   test("with nothing picked the right column has the sentence and getting started, each title id once", async () => {

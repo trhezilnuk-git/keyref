@@ -1004,8 +1004,8 @@ describe("web access key (T1, D55)", () => {
     const b = await boot();
     const files = ["/", "/assets/app.js", "/assets/app.css", "/assets/bar.css", "/assets/setup.js", "/assets/password.js", "/assets/keycheck.js", "/assets/help.js", "/assets/boot.js",
       "/assets/i18n.js", "/assets/text-ko.js", "/assets/text-en.js", "/assets/search.js", "/assets/remote.js", "/assets/backup-view.js", "/assets/restore-view.js", "/assets/alerts.js", "/assets/guide-links.js", "/assets/card.js",
-      "/assets/keys-view.js", "/assets/approvals-view.js", "/assets/projects-view.js", "/assets/audit-view.js", "/assets/settings-view.js",
-      "/assets/shell.js", "/assets/columns.css"];
+      "/assets/keys-view.js", "/assets/keys-table.js", "/assets/approvals-view.js", "/assets/projects-view.js", "/assets/audit-view.js", "/assets/settings-view.js",
+      "/assets/shell.js", "/assets/columns.css", "/assets/keys-table.css"];
     for (const path of files) expect([path, (await api(b, "GET", path, { key: null })).status]).toEqual([path, 200]);
     expect((await api(b, "GET", "/assets/sync-text.js", { key: null })).status).toBe(404); // its words are in the language files now
   });

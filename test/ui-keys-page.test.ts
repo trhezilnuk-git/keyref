@@ -1,0 +1,209 @@
+// The keys screen in Chrome (D182, D183): the three columns are 2:5:3 whatever they hold, the table never needs a sideways scroll, its
+// head stays, and what the person narrowed, sorted and opened is kept. Then the right column of every menu at its narrowest (360px).
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { openAppPage, type AppPage } from "./helpers/app-page";
+import { fakeValue, registerProject } from "./helpers/core-fixture";
+
+setDefaultTimeout(60_000);
+
+const MAIN = `document.getElementById("main")`;
+const ROWS = `[...document.querySelectorAll("#main tbody tr")]`;
+const SHOWN_COLUMNS = `[...document.querySelectorAll("#main tbody tr:first-child td")].filter((c) => c.getClientRects().length > 0).map((c) => c.className.split(" ")[0])`;
+const FK = `document.activeElement?.dataset.fk ?? null`;
+const LONG = "a-very-long-name-that-goes-on-and-on-without-any-space-in-it";
+const COUNT = 60;
+
+/** What sticks out of a column: past its edge, or cut by its own box. A box that scrolls by itself (a code block) is fine. */
+const outOf = (column: string): string => `(() => {
+  const col = document.getElementById("${column}"), edge = col.getBoundingClientRect().left + col.clientWidth;
+  const scrolls = (n) => { for (let p = n; p && p !== col; p = p.parentElement) if (["auto", "scroll"].includes(getComputedStyle(p).overflowX)) return true; return false; };
+  const out = [...col.querySelectorAll("*")].filter((n) => n.getClientRects().length > 0 && !n.closest(".sr-only") && !scrolls(n)
+    && (n.getBoundingClientRect().right > edge + 1 || (n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).overflowX !== "visible" && !["INPUT", "TEXTAREA", "SELECT"].includes(n.tagName))));
+  return [...(col.scrollWidth > col.clientWidth ? ["the column scrolls sideways"] : []), ...out.map((n) => n.tagName + "." + n.className + ": " + n.textContent.slice(0, 40))];
+})()`;
+
+describe("the keys screen, in Chrome", () => {
+  let page: AppPage;
+  let long = "";
+
+  beforeAll(async () => {
+    page = await openAppPage();
+    const { project } = await registerProject(page.core, "shop-web", "/tmp/kr-shop-web");
+    for (let n = 1; n < COUNT; n++) {
+      await page.core.store(project, { service: `made-up-${n % 7}`, name: `key-${n}`, value: fakeValue(), description: `made up ${n}`, envName: n % 2 ? `MADE_UP_${n}` : null, source: n === 5 ? "chat" : "file" });
+    }
+    await page.core.store(project, { service: "long", name: LONG, value: fakeValue(), description: LONG.repeat(3), envName: LONG.toUpperCase().replaceAll("-", "_"), source: "file" });
+    await page.go("#/help");
+    await page.go("#/keys");
+    await page.waitFor(`${ROWS}.length === ${COUNT}`, "the keys");
+    long = await page.js<string>(`${ROWS}.find((r) => r.textContent.includes("${LONG}")).id.slice(4)`);
+  });
+  afterAll(() => page?.close());
+
+  const open = async (width: number, height = 800, hash = "#/keys"): Promise<void> => {
+    await page.size(width, height);
+    await page.go("#/help"); // leaving the screen forgets what it was narrowed to
+    await page.go(hash);
+    await page.waitFor(`${ROWS}.length === ${COUNT}`, "the keys");
+  };
+
+  test.each([[1200, [240, 600, 360]], [1440, [288, 720, 432]], [1920, [384, 960, 576]]] as const)("%i: the columns are 2:5:3, also with a long key open", async (width, want) => {
+    for (const hash of ["#/keys", `#/keys/${long}`, `#/keys/${long}/edit`]) {
+      await open(width, 800, hash);
+      expect(await page.js<number[]>(`["tabs", "main", "detail"].map((id) => Math.round(document.getElementById(id).getBoundingClientRect().width))`)).toEqual([...want]);
+    }
+  });
+
+  test.each([
+    [1920, ["k-name", "k-ref", "k-env", "k-projects", "k-when", "k-status"]],
+    [1440, ["k-name", "k-ref", "k-env", "k-projects", "k-when", "k-status"]],
+    [1200, ["k-name", "k-ref", "k-projects", "k-when", "k-status"]],
+    [1000, ["k-name", "k-ref", "k-env", "k-projects", "k-when", "k-status"]],
+    [768, ["k-name", "k-ref", "k-when", "k-status"]],
+  ] as const)("%i: nothing sticks out of the table, and the least needed columns go first", async (width, columns) => {
+    await open(width);
+    expect(await page.js<string[]>(SHOWN_COLUMNS)).toEqual([...columns]);
+    expect(await page.js<string[]>(outOf("main"))).toEqual([]);
+  });
+
+  test("390: a key is a block with its name, stand-in key and status, and no table head", async () => {
+    await open(390, 844);
+    expect(await page.js<boolean>(`document.querySelector("#main thead").getClientRects().length > 0`)).toBe(false);
+    expect(await page.js<string[]>(outOf("main"))).toEqual([]);
+    const tops = await page.js<number[]>(`["k-name", "k-ref", "k-status"].map((c) => document.querySelector("#main tbody tr ." + c).getBoundingClientRect().top)`);
+    expect(tops).toEqual([...tops].sort((a, b) => a - b));
+  });
+
+  test("the head stays at the top of the list, with nothing readable above it", async () => {
+    await open(1440);
+    await page.js(`${MAIN}.scrollTop = 1500`);
+    const seen = await page.js<{ gap: number; covered: number }>(`(() => { const pane = ${MAIN}.getBoundingClientRect(), head = document.querySelector("#main th").getBoundingClientRect();
+      return { gap: head.top - pane.top, covered: -Number(/ 0px (-?[0-9.]+)px 0px 0px$/.exec(getComputedStyle(document.querySelector("#main th")).boxShadow)[1]) }; })()`);
+    expect(seen.gap).toBeGreaterThanOrEqual(0);
+    expect(seen.covered).toBeGreaterThanOrEqual(seen.gap); // the shadow of the head covers the space above it
+  });
+
+  test("the arrow keys go from row to row and never stop under the head, and Enter opens", async () => {
+    await open(1440);
+    await page.js(`${ROWS}[30].querySelector("button").focus()`);
+    for (let n = 0; n < 12; n++) await page.js(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }))`);
+    expect(await page.js<boolean>(`document.activeElement === ${ROWS}[18].querySelector("button")`)).toBe(true);
+    expect(await page.js<boolean>(`document.activeElement.getBoundingClientRect().top >= document.querySelector("#main th").getBoundingClientRect().bottom`)).toBe(true);
+    const id = await page.js<string>(`${ROWS}[18].id.slice(4)`);
+    await page.js(`document.activeElement.click()`);
+    await page.waitFor(`location.hash === "#/keys/${id}"`, "the open key");
+  });
+
+  test("a press on a row keeps the place, the chip and the words, and the row has the focus", async () => {
+    await open(1440);
+    await page.js(`document.querySelector('[data-fk="only:used"]').click()`);
+    await page.js(`(() => { const box = document.querySelector('#main input[type="search"]'); box.value = "made-up"; box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    await page.js(`${MAIN}.scrollTop = 900`);
+    await Bun.sleep(100);
+    const row = `${ROWS}.find((r) => r.getBoundingClientRect().top > 300)`;
+    const id = await page.js<string>(`${row}.id`);
+    await page.press(row);
+    await page.waitFor(`document.querySelector('#main tr[aria-selected="true"]')?.id === ${JSON.stringify(id)}`, "the open key");
+    expect(await page.js<number>(`${MAIN}.scrollTop`)).toBe(900);
+    expect(await page.js<string>(FK)).toBe(`key:${id.slice(4)}`);
+    expect(await page.js<string>(`document.querySelector('#main input[type="search"]').value`)).toBe("made-up");
+    expect(await page.js<string>(`document.querySelector('#main .only[aria-pressed="true"]').dataset.fk`)).toBe("only:used");
+    expect(await page.js<number>(`${ROWS}.length`)).toBe(COUNT - 1);
+  });
+
+  test("a key picked in the top search is there though the list was narrowed to others", async () => {
+    await open(1440);
+    await page.js(`document.querySelector('[data-fk="only:todo"]').click()`);
+    expect(await page.js<number>(`${ROWS}.length`)).toBe(1);
+    await page.js(`(() => { const box = document.getElementById("search-input"); box.value = "${LONG}"; box.dispatchEvent(new Event("input")); })()`);
+    await page.waitFor(`document.querySelector("#search-list li .search-label")?.textContent.includes("${LONG}")`, "the result");
+    await page.js(`document.querySelector("#search-list li").click()`);
+    await page.waitFor(`document.querySelector('#main tr[aria-selected="true"]')?.id === "key-${long}"`, "the key in the list");
+  });
+
+  describe("the right column at 360px", () => {
+    beforeAll(async () => {
+      const { project } = await registerProject(page.core, LONG, `/tmp/${LONG}/${LONG}/web`);
+      await page.core.requestInput(project, { service: "asked", name: LONG, description: LONG, envName: null });
+      await page.size(1200, 800);
+    });
+
+    test("every item of every menu, with its folds open, and every form fits", async () => {
+      const ids = async (menu: string): Promise<string[]> => {
+        await page.go(`#/${menu}`);
+        await page.waitFor(`document.querySelector("#main [aria-selected]")`, menu);
+        return page.js<string[]>(`[...document.querySelectorAll("#main [aria-selected]")].map((r) => r.id.replace(/^[a-z]+-/, ""))`);
+      };
+      const hashes = ["#/keys", "#/keys/new", `#/keys/${long}`, ...["copy", "edit", "delete"].map((form) => `#/keys/${long}/${form}`)];
+      for (const menu of ["approvals", "projects", "audit", "settings", "help"]) {
+        const found = await ids(menu);
+        hashes.push(`#/${menu}`, ...(menu === "audit" ? found.slice(0, 3) : found).map((id) => `#/${menu}/${id}`));
+      }
+      const asked = (await ids("approvals"))[0];
+      hashes.push(`#/approvals/${asked}/approve`, `#/approvals/${asked}/deny`);
+      expect(hashes.length).toBeGreaterThan(30);
+      const bad: [string, string[]][] = [];
+      for (const hash of hashes) {
+        await page.go(hash);
+        await page.js(`document.querySelectorAll("#detail details").forEach((d) => { d.open = true; })`);
+        expect([hash, await page.js<number>(`document.getElementById("detail").clientWidth > 300 && document.getElementById("detail").textContent.trim().length`)]).not.toEqual([hash, 0]);
+        const out = await page.js<string[]>(outOf("detail"));
+        if (out.length > 0) bad.push([hash, out.slice(0, 4)]);
+      }
+      expect(bad).toEqual([]);
+    });
+  });
+});
+
+// The states a fresh app does not have: GitHub on and stopped, a backup folder, files to restore from, two values for one key.
+describe("the right column at 360px, in the fuller states", () => {
+  const at = "2026-12-30T05:00:00.000Z";
+  const dir = `/Volumes/KEYS/${LONG}/keyref-backup`;
+  const github = { mode: "on", repo: `octo-fake-account-name/${LONG}`, account: "octo-fake-account-name", reason: null, checkedAt: at, inherited: true };
+  const file = { path: `${dir}/new.krbak`, name: `${LONG}.krbak`, at, bytes: 84_000, disk: "KEYS", thisComputer: false };
+  const replies = {
+    "GET /web/remote": github,
+    "GET /web/backup": { folder: { dir, lastFile: `${LONG}.krbak`, lastBytes: 84_000, lastOkAt: at, lastError: null, pendingSince: null, kept: 5 }, places: [], restorePending: false, recovered: null },
+    "GET /web/restore/files": { items: [file, { ...file, path: `${dir}/old.krbak` }] },
+    "POST /web/restore/preview": { token: "tok-1", createdAt: at, relation: "diverged", add: [`stripe/${LONG}`, "aws/s3"], change: [`aws/${LONG}`], conflict: [`openai/${LONG}`], deletedHere: [{ ref: `github/${LONG}`, deletedAt: at }], remove: [`old/${LONG}`], same: 14 },
+    "GET /web/secrets": { items: [{ id: "two", ref: `keyref://two/${LONG}?mcp=keyref`, service: "two", name: LONG, description: LONG, envName: LONG.toUpperCase(), exposed: true, conflicts: [{ updatedAt: at, deviceId: "other" }], updatedAt: at, deviceId: "here" }] },
+  };
+  const states = { on: github, stopped: { ...github, mode: "stopped", reason: "moved" } };
+
+  test.each(["ko", "en"] as const)("%s: settings, restore, GitHub and the two values fit", async (lang) => {
+    const page = await openAppPage({ lang, replies });
+    try {
+      await page.size(1200, 800);
+      const bad: [string, string[]][] = [];
+      let seen = "";
+      for (const [name, remote] of Object.entries(states)) {
+        await page.answer({ "GET /web/remote": remote });
+        await page.js(`location.reload()`);
+        await Bun.sleep(300);
+        await page.waitFor(`document.querySelector("#main [aria-selected], #main tbody tr")`, "the app again");
+        await page.go("#/settings");
+        const ids = await page.js<string[]>(`[...document.querySelectorAll("#main [aria-selected]")].map((r) => r.id.replace("settings-", ""))`);
+        const hashes = [...ids.map((id) => `#/settings/${id}`), ...["github/change", "github/off", "backup/folder", "backup/off"].map((form) => `#/settings/${form}`), "#/keys/two", "#/keys/two/conflict"];
+        for (const hash of hashes) {
+          await page.go(hash);
+          await Bun.sleep(150); // its own answers
+          await page.js(`document.querySelectorAll("#detail details").forEach((d) => { d.open = true; })`);
+          seen += await page.js<string>(`document.getElementById("detail").textContent`);
+          const out = await page.js<string[]>(outOf("detail"));
+          if (out.length > 0) bad.push([`${name} ${hash}`, out.slice(0, 4)]);
+        }
+      }
+      for (const width of [1440, 1200, 768]) { // both warnings at once, in the last column
+        await page.size(width, 800);
+        await page.go("#/keys");
+        const badges = `[...document.querySelectorAll("#main td.k-status .badge")]`;
+        expect([width, await page.js<number>(`${badges}.length`)]).toEqual([width, 3]);
+        expect([width, await page.js<boolean>(`${badges}.every((b) => b.getBoundingClientRect().right <= b.parentElement.getBoundingClientRect().right)`)]).toEqual([width, true]);
+      }
+      for (const text of [github.repo, dir, `stripe/${LONG}`]) expect([text, seen.includes(text)]).toEqual([text, true]); // the fuller states were there
+      expect(bad).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+});
