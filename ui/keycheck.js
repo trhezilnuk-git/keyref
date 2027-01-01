@@ -25,6 +25,7 @@ function stageLine(t, check) {
 export function buildKeyCheckView(deps) {
   const { el, t, field, api, messageOf, dropSessionOn, webdriverNotice, check, onPassed, onLater, onSkip, guideHref, printBlankCard } = deps;
   const guide = deps.guide ?? (() => null); // D150
+  const osGuide = deps.osGuide ?? ((render) => render(t)); // D181
   // The link to the whole guide opens the one guide window (S08-2 B): app.js hands over guideAnchorProps. Without it, today's link.
   const guideAnchor = deps.guideAnchor ?? ((href) => ({ href, target: "_blank", rel: "noopener noreferrer" }));
   const root = el("div", {});
@@ -87,7 +88,7 @@ export function buildKeyCheckView(deps) {
       el("h1", { tabIndex: -1 }, t("keycheck.lost_title")),
       el("p", { class: "lede" }, t("keycheck.lost_lede")),
       el("p", {}, t("keycheck.lost_body")),
-      el("ol", { class: "steps" }, lostKeySteps(t).map((step) => el("li", {}, step))),
+      osGuide((said) => el("ol", { class: "steps" }, lostKeySteps(said).map((step) => el("li", {}, step)))),
       el("p", { class: "hint" }, t("keycheck.lost_hint"),
         el("a", guideAnchor(guideHref ?? "/guide"), t("help.guide"))),
       el("div", { class: "dialog-actions" }, back),

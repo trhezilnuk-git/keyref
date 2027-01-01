@@ -23,6 +23,7 @@ import guideHtml from "../INSTALL.html" with { type: "text" };
 import helpJs from "../ui/help.js" with { type: "text" };
 import indexHtml from "../ui/index.html" with { type: "text" };
 import keyCheckJs from "../ui/keycheck.js" with { type: "text" };
+import osGuideJs from "../ui/os-guide.js" with { type: "text" };
 import passwordJs from "../ui/password.js" with { type: "text" };
 import setupJs from "../ui/setup.js" with { type: "text" };
 import keysViewJs from "../ui/keys-view.js" with { type: "text" };
@@ -99,6 +100,7 @@ const STATIC_FILES: ReadonlyMap<string, { body: string; type: string; csp?: stri
   ["/assets/backup-view.js", { body: backupViewJs, type: "text/javascript; charset=utf-8" }],
   ["/assets/remote.js", { body: remoteJs, type: "text/javascript; charset=utf-8" }],
   ["/assets/restore-view.js", { body: restoreViewJs, type: "text/javascript; charset=utf-8" }],
+  ["/assets/os-guide.js", { body: osGuideJs, type: "text/javascript; charset=utf-8" }],
   ["/assets/guide-links.js", { body: guideLinksJs, type: "text/javascript; charset=utf-8" }],
   ["/assets/card.js", { body: cardJs, type: "text/javascript; charset=utf-8" }],
   ["/assets/keys-view.js", { body: keysViewJs, type: "text/javascript; charset=utf-8" }],
@@ -111,9 +113,9 @@ const STATIC_FILES: ReadonlyMap<string, { body: string; type: string; csp?: stri
   ["/guide", { body: guideHtml, type: "text/html; charset=utf-8", csp: GUIDE_CSP }],
 ]);
 
-// D141 C4: the guide is opened in the app's language and theme. Only these words are taken, each at most once, and no
+// D141 C4, D181: the guide is opened in the app's language and theme, for the system that was picked there. Only these words are taken, each at most once, and no
 // other name: the guide reads them itself and nothing from the address reaches the page any other way.
-const GUIDE_QUERY: Readonly<Record<string, readonly string[]>> = { lang: ["ko", "en"], theme: ["system", "light", "dark"] };
+const GUIDE_QUERY: Readonly<Record<string, readonly string[]>> = { lang: ["ko", "en"], theme: ["system", "light", "dark"], os: ["mac", "windows"] };
 function guideQueryOk(url: URL): boolean {
   const names = [...url.searchParams.keys()];
   if (new Set(names).size !== names.length) return false;
@@ -496,7 +498,7 @@ export async function startWeb(core: Core, opts: { home: string; port?: number; 
     try {
       checkOrigin(req);
       const file = req.method === "GET" ? STATIC_FILES.get(url.pathname) : undefined;
-      if (file && url.pathname === "/guide" && !guideQueryOk(url)) throw new KeyrefError("bad_request", "the guide takes lang (ko, en) and theme (system, light, dark) only");
+      if (file && url.pathname === "/guide" && !guideQueryOk(url)) throw new KeyrefError("bad_request", "the guide takes lang (ko, en), theme (system, light, dark) and os (mac, windows) only");
       if (file) return new Response(file.body, { headers: { ...SECURITY_HEADERS, ...(file.csp ? { "content-security-policy": file.csp } : {}), "content-type": file.type } });
       // Browsers ask for this on their own: an empty answer, so no 404 is logged and no key is needed.
       if (req.method === "GET" && url.pathname === "/favicon.ico") return new Response(null, { status: 204, headers: SECURITY_HEADERS });

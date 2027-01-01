@@ -709,6 +709,15 @@ code {
   margin: 0;
 }
 
+/* ---- [Mac] [Windows] beside an explanation (D181): the buttons are those of the bar ---- */
+.os-guide {
+  margin: 0.5rem 0;
+}
+
+.os-guide .hint {
+  margin: 0.375rem 0 0;
+}
+
 /* ---- sync chip ---- */
 .chip {
   display: inline-flex;

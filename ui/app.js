@@ -15,6 +15,7 @@ import { buildSettingsView } from "/assets/settings-view.js";
 import { buildComputerForm, LOCK_EVENT } from "/assets/computer-name.js";
 import { bindListKeys, cancelHash, confirmLeave, dirtyFields, itemHash, listPlace, paneFor, parseRoute, restorePlace } from "/assets/shell.js";
 import { buildSearch } from "/assets/search.js";
+import { makeOsGuide } from "/assets/os-guide.js";
 import { GUIDE_PLACES, guideAddress, guideAnchorProps, guideLinkClick, guideSeeLink } from "/assets/guide-links.js";
 import { blankCardModel, clearPrintCard, keyCardModel, printCard, saveCardImage } from "/assets/card.js";
 import { isWindows, LANGS, makeText, pickLang, pickTheme, windowsText } from "/assets/i18n.js";
@@ -26,6 +27,7 @@ const ACCESS_KEY = "keyref.web-key"; // D55: stays in this browser until the dae
 // D141 C4: the choices of this browser only; /assets/boot.js reads the same two before the first paint
 const LANG_KEY = "keyref.lang";
 const THEME_KEY = "keyref.theme";
+const OS_KEY = "keyref.os"; // D181: which system the explanations are for
 const ACCESS_HEADER = "x-keyref-web-key";
 const ACCESS_REASON = "web_access_key";
 const CODE_HASH_RE = /^#c=([A-Za-z0-9_-]{43})(?:&(.*))?$/;
@@ -38,11 +40,12 @@ const RECOVERED_KEY = "keyref.told-recovered"; // this window said once that a r
 const CLIPBOARD_CLEAR_MS = 30_000;
 const REF_RE = /^keyref:\/\/([a-z0-9-]+)\/([a-z0-9-]+)\?mcp=keyref$/;
 const SET_AS_PROPERTY = new Set(["type", "value", "hidden", "disabled", "id", "name", "htmlFor", "autocomplete", "maxLength", "placeholder", "required", "checked", "rows", "tabIndex"]);
-const DICTS = isWindows(navigator.userAgent) ? { ko: windowsText(KO, KO_WINDOWS), en: windowsText(EN, EN_WINDOWS) } : { ko: KO, en: EN };
+const OWN_OS = isWindows(navigator.userAgent) ? "windows" : "mac";
+const DICTS = { mac: { ko: KO, en: EN }, windows: { ko: windowsText(KO, KO_WINDOWS), en: windowsText(EN, EN_WINDOWS) } };
 const VIEWS = ["keys", "approvals", "projects", "audit", "settings", "help"];
 
 let session = sessionStorage.getItem(SESSION_KEY);
-let t = makeText(DICTS.ko, "ko"); // set from this browser's choice in boot()
+let t = makeText(DICTS[OWN_OS].ko, "ko"); // set from this browser's choice in boot()
 let theme = pickTheme(localStorage.getItem(THEME_KEY));
 let accessKey = localStorage.getItem(ACCESS_KEY);
 let model = { appState: "locked", secrets: [], approvals: [], projects: [], sync: null, keyCheck: null, remote: null, backup: null, refused: null };
@@ -96,8 +99,18 @@ function el(tag, props = {}, ...kids) {
 }
 
 const when = (iso) => t.date(iso);
+// D181: one pick for every explanation that differs per system; t() itself stays with this computer.
+const osGuide = makeOsGuide({
+  el, own: OWN_OS, saved: localStorage.getItem(OS_KEY),
+  textOf: (os) => makeText(DICTS[os][t.lang], t.lang),
+  onPick: (os) => {
+    localStorage.setItem(OS_KEY, os);
+    drawGuideLink();
+  },
+});
+const placeAddress = (place) => guideAddress(t.lang, theme, place, osGuide.os());
 // D150: a "see in the guide" link for a place of the table in ui/guide-links.js; it opens in a new window.
-const guide = (place) => guideSeeLink(el, t, theme, place);
+const guide = (place) => guideSeeLink(el, t, theme, place, undefined, undefined, osGuide.os());
 const refLabel = (ref) => {
   const m = REF_RE.exec(ref ?? "");
   return m ? `${m[1]} / ${m[2]}` : (ref ?? "—");
@@ -156,9 +169,11 @@ function noAccessView(why) {
   return {
     node: el("div", {}, el("h1", { tabIndex: -1 }, t("access.title")),
       problem ? el("div", { class: "notice danger", role: "alert" }, el("strong", {}, problem)) : null,
-      el("p", { class: "lede" }, ...t.nodes("access.lede", { cmd: el("code", {}, "keyref open") })),
-      el("p", { class: "hint" }, t("access.other_browser")),
-      el("p", { class: "hint" }, t("access.hint")), guide("open")),
+      osGuide((said) => [
+        el("p", { class: "lede" }, ...said.nodes("access.lede", { cmd: el("code", {}, "keyref open") })),
+        el("p", { class: "hint" }, said("access.other_browser")),
+        el("p", { class: "hint" }, said("access.hint")),
+      ]), guide("open")),
     update: () => {},
   };
 }
@@ -253,8 +268,8 @@ function currentDeps(extra = {}) {
     get model() {
       return model;
     },
-    el, t, guide, field, secretInput, accountName, badge, aiText, webdriverNotice, notify, messageOf,
-    dropSessionOn, api, refresh, redraw, when, refLabel, copyValue, nextFieldId, startAdd, bindListKeys, gettingStarted: buildGettingStarted,
+    el, t, guide, osGuide, field, secretInput, accountName, badge, aiText, webdriverNotice, notify, messageOf,
+    dropSessionOn, api, refresh, redraw, when, refLabel, copyValue, nextFieldId, startAdd, bindListKeys, gettingStarted: (args) => buildGettingStarted({ ...args, osGuide }),
     ApiError, reachTarget, buildPasswordForm, buildKeyCheckSettings, buildComputerForm, buildRemoteSettings, buildBackupSettings, buildRestoreSettings,
     setRemote, readBackup, saveBlocked, blockedBox: () => blockedBox("look"), ...extra,
   };
@@ -339,7 +354,7 @@ async function showSetup() {
   try {
     const { buildSetupView } = await import("/assets/setup.js");
     show(buildSetupView({
-      el, t, guide, field, secretInput, webdriverNotice, api, messageOf, places: placeNames(t), printKeyCard, saveKeyCard, clearCard: clearPrintCard, onDone: finishSetup,
+      el, t, guide, osGuide, field, secretInput, webdriverNotice, api, messageOf, places: placeNames(t), printKeyCard, saveKeyCard, clearCard: clearPrintCard, onDone: finishSetup,
     }), showSetup);
   } catch {
     main.replaceChildren(el("div", { class: "notice danger", role: "alert" }, el("strong", {}, t("card.load_failed"))));
@@ -463,7 +478,7 @@ function keyCheckView({ then = () => {
     then();
   };
   return buildKeyCheckView({
-    el, t, guide, guideAnchor: guideAnchorProps, field, api, messageOf, dropSessionOn, webdriverNotice, onSkip, printBlankCard, guideHref: guideHref(t, theme),
+    el, t, guide, osGuide, guideAnchor: guideAnchorProps, field, api, messageOf, dropSessionOn, webdriverNotice, onSkip, printBlankCard, guideHref: guideHref(t, theme, osGuide.os()),
     check: model.keyCheck ?? { stage: "ok", dueAt: new Date().toISOString(), places: null, snoozedUntil: null },
     onPassed: (check) => settle(check, t("keycheck.passed", { date: t.day(check.dueAt) })),
     onLater: (check) => settle(check, t("keycheck.put_off")),
@@ -528,7 +543,7 @@ function showUnlock() {
 function showHelpOver(open) {
   const back = view?.node.classList.contains("help") ? null : view;
   const backRedraw = redrawView;
-  const draw = () => show(buildHelpView({ el, t, theme, guide, guideAnchor: guideAnchorProps, open, onClose: back ? () => show(back, backRedraw) : undefined }), draw);
+  const draw = () => show(buildHelpView({ el, t, theme, guide, osGuide, guideAnchor: guideAnchorProps, open, onClose: back ? () => show(back, backRedraw) : undefined }), draw);
   draw();
 }
 
@@ -574,7 +589,7 @@ function drawSyncGuide(s) {
   if (syncGuide.hidden) return;
   syncGuide.textContent = t("guide.see", { what: t(`guide.of.${place}`) });
   syncGuide.setAttribute("data-guide", place);
-  syncGuide.href = guideAddress(t.lang, theme, place);
+  syncGuide.href = placeAddress(place);
 }
 function drawSync() {
   const s = model.sync;
@@ -639,7 +654,7 @@ function route() {
         ...topics.map((topic) => el("li", { id: `help-${topic.id}`, role: "option", "aria-selected": topic.id === open ? "true" : "false", tabIndex: -1 },
           el("a", { href: `#/help/${topic.id}`, class: "rowbtn" }, el("span", { class: "t" }, topic.title)))));
       bindListKeys(list, (line) => line.querySelector("a")?.click());
-      const built = buildHelpView({ el, t, theme, guide, guideAnchor: guideAnchorProps, open });
+      const built = buildHelpView({ el, t, theme, guide, osGuide, guideAnchor: guideAnchorProps, open });
       const topic = built.node.querySelector(`#help-${open}`) ?? el("p", { class: "pick-note" }, t("help.pick"));
       return { node: el("div", {}, el("h1", { tabIndex: -1 }, t("view.help")), list), detail: topic, update: () => {} };
     },
@@ -725,7 +740,7 @@ function applyTheme(choice) {
 // D150: the always-visible link in the top bar, in this screen's language and theme.
 function drawGuideLink() {
   guideButton.textContent = t("shell.guide");
-  guideButton.href = guideAddress(t.lang, theme, "top");
+  guideButton.href = placeAddress("top");
 }
 function drawShell() {
   document.documentElement.lang = t.lang;
@@ -747,7 +762,7 @@ function drawShell() {
 }
 
 function setLanguage(lang) {
-  t = makeText(DICTS[lang], lang);
+  t = makeText(DICTS[OWN_OS][lang], lang);
   drawShell();
   if (session !== null) {
     drawTabs();
@@ -833,7 +848,7 @@ async function boot() {
   // again instead could lose a key that is on it.
   const freshGuide = (event) => {
     const link = event.target instanceof Element ? event.target.closest("a[data-guide]") : null;
-    if (link) link.href = guideAddress(t.lang, theme, link.getAttribute("data-guide"));
+    if (link) link.href = placeAddress(link.getAttribute("data-guide"));
   };
   for (const name of ["click", "auxclick", "contextmenu"]) document.addEventListener(name, freshGuide, true);
   // The two links of the page frame open the one guide window like every other guide link (ui/guide-links.js).

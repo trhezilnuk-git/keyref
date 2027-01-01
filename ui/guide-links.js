@@ -51,12 +51,15 @@ export const GUIDE_NEAREST_ONLY = Object.freeze([
 ]);
 const LANG_WORDS = ["ko", "en"];
 const THEME_WORDS = ["system", "light", "dark"];
-/** The address of a guide place in this screen's language and theme. Throws on a name that is not in the table. */
-export function guideAddress(lang, theme, name) {
+const OS_WORDS = ["mac", "windows"];
+/** The address of a guide place in this screen's language and theme, for the system picked there (D181). Throws on a name that is not in the table.
+ * @param {string} lang @param {string} theme @param {string} name @param {string | null} [os] */
+export function guideAddress(lang, theme, name, os = null) {
   const id = Object.hasOwn(GUIDE_PLACES, name) ? GUIDE_PLACES[name] : null;
   if (id === null) throw new Error(`no guide place named ${name}`);
   if (!LANG_WORDS.includes(lang) || !THEME_WORDS.includes(theme)) throw new Error("the guide takes lang (ko, en) and theme (system, light, dark) only");
-  return `/guide?lang=${lang}&theme=${theme}#${lang === "en" ? `${id}-en` : id}`;
+  if (os !== null && !OS_WORDS.includes(os)) throw new Error("the guide takes os (mac, windows) only");
+  return `/guide?lang=${lang}&theme=${theme}${os ? `&os=${os}` : ""}#${lang === "en" ? `${id}-en` : id}`;
 }
 // One guide window (S08-2 B). Every guide link opens the window named GUIDE_WINDOW and brings it to the front, so five links
 // never make five windows, also after this page was reloaded (the browser keeps the window's name). `opener` is not cleared:
@@ -99,6 +102,6 @@ export function guideAnchorProps(href, userAgent = currentAgent(), win = typeof 
  * A "see in the guide" link. Its text names what it explains (guide.of.<place>), so two links on one screen differ for the eye
  * and for a screen reader. It opens the one guide window, so the screen that was open (with a key on it) is not lost.
  */
-export const guideSeeLink = (el, t, theme, name, cls = "guide-more", userAgent = currentAgent()) =>
-  // data-guide lets app.js make the address current when the theme or language changed after the link was drawn.
-  el("a", { class: cls, ...guideAnchorProps(guideAddress(t.lang, theme, name), userAgent), "data-guide": name }, t("guide.see", { what: t(`guide.of.${name}`) }));
+export const guideSeeLink = (el, t, theme, name, cls = "guide-more", userAgent = currentAgent(), os = null) =>
+  // data-guide lets app.js make the address current when the theme, the language or the picked system changed after the link was drawn.
+  el("a", { class: cls, ...guideAnchorProps(guideAddress(t.lang, theme, name, os), userAgent), "data-guide": name }, t("guide.see", { what: t(`guide.of.${name}`) }));

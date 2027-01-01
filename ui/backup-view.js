@@ -40,7 +40,7 @@ export function backupLine(t, backup) {
  * @param {Record<string, any>} deps
  */
 export function buildBackupSettings(deps) {
-  const { el, t, field, accountName, nextFieldId, api, messageOf, dropSessionOn, saveBlocked, notify, readBackup, guide = () => null, form = null } = deps;
+  const { el, t, field, accountName, nextFieldId, api, messageOf, dropSessionOn, saveBlocked, notify, readBackup, guide = () => null, osGuide = (render) => render(t), form = null } = deps;
   const go = (hash) => { location.hash = hash; };
   const back = () => go("#/settings/backup");
   const slot = el("div", {});
@@ -64,7 +64,9 @@ export function buildBackupSettings(deps) {
       said.textContent = text;
       said.hidden = false;
     };
-    const other = el("div", {}, field(t("backup.path"), path, t("backup.path_hint")));
+    const HINT = "backup-path-hint";
+    path.setAttribute("aria-describedby", HINT);
+    const other = el("div", { class: "other-folder" }, field(t("backup.path"), path), osGuide((said) => el("p", { class: "hint", id: HINT }, said("backup.path_hint"))));
     // another folder: what was said about the last one goes
     const changed = () => {
       other.hidden = !choices.at(-1).input.checked;
@@ -85,7 +87,7 @@ export function buildBackupSettings(deps) {
     return panel({
       title: t("backup.choose"),
       intro: [el("p", {}, withCode(el, t("backup.form_lede")))],
-      fields: [el("fieldset", { class: "places" }, el("legend", {}, t("backup.where")), places.length === 0 ? el("p", { class: "hint" }, t("backup.no_disks")) : null, choices.map((c) => c.node), other), said, cloud],
+      fields: [el("fieldset", { class: "places" }, el("legend", {}, t("backup.where")), el("p", { class: "hint" }, t(places.length === 0 ? "backup.no_disks" : "backup.pick_disk")), choices.map((c) => c.node), other), said, cloud],
       confirm: t("backup.confirm"),
       onError: (err) => {
         if (err?.reason === "cloud") {

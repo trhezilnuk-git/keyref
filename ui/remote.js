@@ -34,12 +34,12 @@ export function whyStopped(t, { reason, repo, account }) {
   return `${why[0].toUpperCase()}${why.slice(1)}.`;
 }
 
-export function reasonNodes({ el, t, ...about }) {
-  const { title, what, todo } = reasonLines(t, about);
+export function reasonNodes({ el, t, osGuide = (render) => render(t), ...about }) {
+  const { title, what } = reasonLines(t, about);
   return [
     el("div", { class: "notice danger", role: "alert" }, el("strong", {}, title), el("p", {}, what)),
     el("h3", {}, t("remote.todo")),
-    el("ol", { class: "steps reason-todo" }, todo.map((line) => el("li", {}, withCode(el, line)))),
+    osGuide((said) => el("ol", { class: "steps reason-todo" }, reasonLines(said, about).todo.map((line) => el("li", {}, withCode(el, line))))),
   ];
 }
 
@@ -72,7 +72,7 @@ const addressInput = (el, t) => el("input", { type: "text", inputmode: "url", au
  * as `remote`: null until the person said "this is my account".
  * @param {Record<string, any>} deps onChange(): the state changed; onLocal(): "store only on this computer and go on"
  */
-export function buildAddressCard({ el, t, field, api, messageOf, guide = () => null, onChange = () => {}, onLocal = () => {} }) {
+export function buildAddressCard({ el, t, field, api, messageOf, guide = () => null, osGuide, onChange = () => {}, onLocal = () => {} }) {
   let state = { kind: "empty" };
   let turn = 0; // goes up when the address changes: an answer about the old one is not shown
   const input = addressInput(el, t);
@@ -102,7 +102,7 @@ export function buildAddressCard({ el, t, field, api, messageOf, guide = () => n
     onChange();
   }
   function resultNodes() {
-    if (state.kind === "refused") return [...reasonNodes({ el, t, ...state, where: "field" }), el("p", { class: "hint" }, t("remote.refused_hint"))];
+    if (state.kind === "refused") return [...reasonNodes({ el, t, osGuide, ...state, where: "field" }), el("p", { class: "hint" }, t("remote.refused_hint"))];
     if (state.kind !== "asked" && state.kind !== "mine") return [];
     const { account, repo, vault } = state.probe;
     const row = vault === "none" ? [t("remote.vault_none"), t("remote.vault_none_note"), false] : [t("remote.vault_found"), t("remote.vault_found_note"), true];
@@ -183,7 +183,7 @@ export function remoteLine(t, remote) {
  * @param {Record<string, any>} deps
  */
 export function buildRemoteSettings(deps) {
-  const { el, t, field, accountName, nextFieldId, api, messageOf, dropSessionOn, saveBlocked, notify, setRemote, guide = () => null, form = null } = deps;
+  const { el, t, field, accountName, nextFieldId, api, messageOf, dropSessionOn, saveBlocked, notify, setRemote, guide = () => null, osGuide, form = null } = deps;
   const go = (hash) => { location.hash = hash; };
   const back = () => go("#/settings/github");
   const slot = el("div", {});
@@ -217,7 +217,7 @@ export function buildRemoteSettings(deps) {
     const refuse = (reason, about) => {
       forget();
       check.textContent = t("remote.recheck");
-      result.replaceChildren(...reasonNodes({ el, t, reason, ...about, where: "field" }));
+      result.replaceChildren(...reasonNodes({ el, t, osGuide, reason, ...about, where: "field" }));
     };
     async function look() {
       const address = input.value.trim();
@@ -372,7 +372,7 @@ export function buildRemoteSettings(deps) {
       facts(status, on ? "remote.on" : "remote.stopped", on ? "badge ok" : "badge warn"),
       on && status.checkedAt ? stepList({ el, t }) : null,
       on && status.inherited && status.account ? el("div", { class: "notice" }, el("p", {}, t("remote.inherited", status))) : null,
-      ...(on ? [] : reasonNodes({ el, t, ...status })),
+      ...(on ? [] : reasonNodes({ el, t, osGuide, ...status })),
       !on && REMEMBERED.includes(status.reason) ? el("p", { class: "hint" }, t("remote.remembered")) : null,
       on ? null : guide("remote.stopped"),
       said,
@@ -382,7 +382,7 @@ export function buildRemoteSettings(deps) {
   function offNodes() {
     const refused = deps.model.refused ?? null;
     return [
-      ...(refused ? [el("div", { class: "notice warn" }, el("p", {}, t("setup.remote_failed"))), ...reasonNodes({ el, t, ...refused })] : []),
+      ...(refused ? [el("div", { class: "notice warn" }, el("p", {}, t("setup.remote_failed"))), ...reasonNodes({ el, t, osGuide, ...refused })] : []),
       el("dl", { class: "facts" }, el("dt", {}, t("remote.status")), el("dd", {}, el("span", { class: "badge" }, t("remote.off")))),
       el("p", { class: "lede" }, t("remote.off_note")),
       guide("setup.github"),
