@@ -49,11 +49,11 @@ export function shownKeys(state, model, refLabel) {
 }
 
 /** The text with the words that were looked for in <mark>. Nodes, never HTML: a description may have tags in it. */
-export function marked(el, text, find) {
+export function marked(el, text, find, pieces = (part) => [part]) {
   const needle = find.trim();
-  if (needle === "") return [text];
+  if (needle === "") return pieces(text);
   const parts = text.split(new RegExp(`(${needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "giu"));
-  return parts.map((part, i) => (i % 2 === 1 ? el("mark", {}, part) : part)).filter((part) => part !== "");
+  return parts.flatMap((part, i) => (part === "" ? [] : i % 2 === 1 ? [el("mark", {}, pieces(part))] : pieces(part)));
 }
 
 /** Copies the stand-in key, which is no secret, so nothing asks for the password. */
@@ -96,6 +96,8 @@ export function headOf({ el, t, setState }, state) {
 export function rowOf(deps, state, secret, { selected, users, open }) {
   const { el, t, refLabel } = deps;
   const mark = (text) => marked(el, text, state.find);
+  // A name like CLOUDFLARE_DNS_TOKEN turns after an underscore, not inside a word.
+  const underscores = (part) => part.match(/[^_]+_*|_+/g).flatMap((word) => (word.endsWith("_") ? [word, el("wbr")] : [word]));
   const cell = (col, ...kids) => el("td", { role: "gridcell", class: `k-${col}`, "data-label": t(`keys.col_${col}`) }, ...kids);
   const [first, ...rest] = refLabel(secret.ref).split(" / "); // each is a .word: the line turns between them, not inside one
   return el("tr", { id: `key-${secret.id}`, role: "row", "aria-selected": selected ? "true" : "false", tabIndex: -1, on: { click: open } },
@@ -104,7 +106,7 @@ export function rowOf(deps, state, secret, { selected, users, open }) {
         el("span", { class: "word" }, mark(first), rest.length > 0 ? " /" : null), rest.flatMap((word) => [" ", el("span", { class: "word" }, mark(word))])),
       el("p", { class: "about" }, mark(secret.description))),
     cell("ref", copyRefButton(deps, secret, "ref")),
-    el("td", { role: "gridcell", class: secret.envName ? "k-env" : "k-env none", "data-label": t("keys.col_env") }, secret.envName ? mark(secret.envName) : "—"),
+    el("td", { role: "gridcell", class: secret.envName ? "k-env" : "k-env none", "data-label": t("keys.col_env") }, secret.envName ? marked(el, secret.envName, state.find, underscores) : "—"),
     cell("projects", t.number(users)),
     cell("when", el("time", { datetime: secret.updatedAt }, t.brief(secret.updatedAt))),
     cell("status", statusOf(secret, users).map((status) => el("span", { class: STATUS_CLASS[status] }, t(`keys.status_${status}`)))));

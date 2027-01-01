@@ -12,6 +12,7 @@ const ROWS = `[...document.querySelectorAll("#main tbody tr")]`;
 const SHOWN_COLUMNS = `[...document.querySelectorAll("#main tbody tr:first-child td")].filter((c) => c.getClientRects().length > 0).map((c) => c.className.split(" ")[0])`;
 const FK = `document.activeElement?.dataset.fk ?? null`;
 const LONG = "a-very-long-name-that-goes-on-and-on-without-any-space-in-it";
+const LONG_ENV = LONG.toUpperCase().replaceAll("-", "_");
 const COUNT = 60;
 const USUAL = [["aws", "secret-access-key"], ["cloudflare", "dns-token-2"], ["supabase", "service-role"]] as const; // as long as names usually get
 const WIDTHS = [1200, 1440] as const; // the right column is 360px and 432px wide
@@ -104,6 +105,11 @@ describe("the keys screen, in Chrome", () => {
       expect(Math.max(...seen.lines)).toBe(1);
       expect(seen.words.length).toBeGreaterThan(100);
       expect(Math.max(...seen.words)).toBe(1);
+      // the name the app reads turns after an underscore: no line of it starts inside a word
+      expect(await page.js<string[]>(`[...document.querySelectorAll("#main td.k-env:not(.none)")].filter((n) => n.getClientRects().length > 0 && !n.textContent.includes("${LONG_ENV}")).flatMap((n) => {
+        const texts = document.createTreeWalker(n, NodeFilter.SHOW_TEXT), r = document.createRange(), out = []; let last = null, before = "";
+        while (texts.nextNode()) for (const [i, letter] of [...texts.currentNode.data].entries()) { r.setStart(texts.currentNode, i); r.setEnd(texts.currentNode, i + 1); const top = r.getBoundingClientRect().top; if (last !== null && top > last + 5 && before !== "_") out.push(n.textContent + " at " + letter); last = top; before = letter; }
+        return out; })`)).toEqual([]);
       expect(await page.js<string[]>(outOf("main"))).toEqual([]);
     } finally {
       await page.js(`document.querySelector('#lang button[data-value="ko"]').click()`);

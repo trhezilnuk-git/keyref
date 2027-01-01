@@ -268,6 +268,18 @@ describe("the words that were found", () => {
   });
 });
 
+describe("the name the app reads", () => {
+  test("may turn after an underscore, also inside what was found, and stays letter for letter", async () => {
+    const page = open({}, [secret("a", { envName: "CLOUD_DNS_TOKEN" })], []);
+    const cell = (): FakeElement => page.rows()[0]!.querySelector(".k-env")!;
+    expect(cell().all().filter((n) => n.tag === "wbr").length).toBe(2);
+    await page.look("dns_tok");
+    expect(cell().textContent).toBe("CLOUD_DNS_TOKEN");
+    expect(cell().all().filter((n) => n.tag === "mark").map((n) => n.textContent)).toEqual(["DNS_TOK"]);
+    expect(cell().all().filter((n) => n.tag === "wbr").length).toBe(2);
+  });
+});
+
 describe("an empty result", () => {
   test("says why it is empty, and one button takes the words and the chip away", async () => {
     const page = open({}, [SECRETS[0]!], PROJECTS);
