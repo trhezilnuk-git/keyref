@@ -3,7 +3,7 @@
 
 // keyref could not ask GitHub: nobody has to do anything, but nothing is known either.
 export const PASSING = ["offline", "bad-answer", "git-blocked"];
-const UNKNOWN = ["unread", "offline", "old", "unseen"];
+const UNKNOWN = ["unread", "offline", "old", "unseen", "checking"];
 const FRESH_MS = 15 * 60_000; // keyref asks GitHub every minute, or at the latest after some minutes when that failed
 
 function githubState(remote, sync, now) {
@@ -26,15 +26,17 @@ function filesState(backup) {
   const missed = folder.lastError === "folder-missing" && (there === "away" || (there === "file" && !changed));
   if (folder.lastError && !missed) return "failed";
   if (!folder.lastOkAt) return "waiting";
-  if (there === "away") return changed ? "away" : "done";
-  if (there !== "file") return "unseen";
+  if (there === "away" && changed) return "away";
+  if (there !== "file" && there !== "away") return "unseen";
   if (folder.sameDisk && !folder.cloudPlace) return "same-disk"; // one disk breaks as a whole; a name like a cloud proves nothing
-  return folder.late ? "late" : "done";
+  if (!folder.sameDisk && !folder.cloudPlace && !folder.diskChecked) return "checking"; // a folder of an older version, just after the update
+  return folder.late && there === "file" ? "late" : "done";
 }
 
 /**
  * github: done, off, waiting (nothing sent yet), stopped, offline, old (nothing heard for a while), unread. files: done, off,
- * waiting, failed, no-folder, no-file, away (unplugged, and a key changed since), late, same-disk, unseen (no answer), unread.
+ * waiting, failed, no-folder, no-file, away (unplugged, and a key changed since), late, same-disk,
+ * checking (is it another disk than the computer's?), unseen (no answer), unread.
  * state: done (one is enough), needed, or unknown (none is known to work, and one could not be read).
  * @param {{ remote?: any, backup?: any, sync?: any }} model
  * @param {number} now

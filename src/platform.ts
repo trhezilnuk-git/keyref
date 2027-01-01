@@ -331,7 +331,7 @@ const OWNER_QUERY =
   "$ErrorActionPreference='Stop'; [Console]::Out.Write([System.IO.Directory]::GetAccessControl($env:KEYREF_OWNER_PATH,'Owner').GetOwner([System.Security.Principal.SecurityIdentifier]).Value)";
 export const OWNER_QUERY_TIMEOUT_MS = 10_000;
 
-function powershellEnv(): Record<string, string | undefined> {
+export function powershellEnv(): Record<string, string | undefined> {
   return Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toLowerCase() !== "psmodulepath"));
 }
 

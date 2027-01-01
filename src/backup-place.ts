@@ -3,7 +3,7 @@
 import * as fsp from "node:fs/promises";
 import { dirname, join, relative, sep, win32 } from "node:path";
 import { isThatFolder } from "./backup-folder";
-import { runTool, type RunTool } from "./platform";
+import { powershellEnv, runTool, type RunTool } from "./platform";
 import type { BackupFile } from "./state-files";
 
 // away: the whole disk is not there. no-folder: the disk is there and the folder is not (or is another one). unseen: no answer.
@@ -84,33 +84,39 @@ export function patient<T>(ask: (key: string) => Promise<T>): (key: string, limi
 }
 
 const DRIVE_TIMEOUT_MS = 5000;
-const LETTER_RE = /^[A-Za-z](?=:)/;
 const plistSays = (plist: string, key: string, value: string): boolean => new RegExp(`<key>${key}</key>\\s*${value}`).test(plist);
+
+// Which disk each letter is on, "D:=Disk #1, Partition #0", with words in the language of Windows. Not Get-Partition: the storage
+// commands may want an administrator.
+const LETTERS_QUERY =
+  "$ErrorActionPreference='Stop'; Get-CimInstance Win32_LogicalDiskToPartition | ForEach-Object { $_.Dependent.DeviceID + '=' + $_.Antecedent.DeviceID }";
 
 /**
  * Is the folder on a disk that breaks together with the computer? The same volume, or another volume of the built-in disk, which
- * has a number of its own. Asked once, when the folder is chosen. A tool that does not answer says no.
- * shortcut: a virtual disk file (VHD) on Windows is not noticed; ask Get-Disk for its bus type when someone keeps backups in one.
+ * has a number of its own. null: no answer, which is not "another disk".
+ * shortcut: a virtual disk file (VHD) on Windows is not noticed; ask Win32_DiskDrive for its model when someone keeps backups in one.
  */
-export async function sharesDrive(opts: { dir: string; home: string; run?: RunTool; platform?: NodeJS.Platform; deviceOf?: DeviceOf }): Promise<boolean> {
+export async function sharesDrive(opts: { dir: string; home: string; run?: RunTool; platform?: NodeJS.Platform; deviceOf?: DeviceOf }): Promise<boolean | null> {
   const { dir, home, platform = process.platform, deviceOf = deviceOfPath } = opts;
   const run: RunTool = opts.run ?? ((tool, args, env, input) => runTool(tool, args, env, input, DRIVE_TIMEOUT_MS));
-  const volumeOfDir = await deviceOf(dir);
-  if (volumeOfDir === (await deviceOf(home))) return true;
   try {
+    const volumeOfDir = await deviceOf(dir);
+    if (volumeOfDir === (await deviceOf(home))) return true;
     if (platform === "win32") {
-      const [one, other] = [LETTER_RE.exec(dir)?.[0], LETTER_RE.exec(home)?.[0]];
-      if (!one || !other) return false;
-      const disk = (letter: string): string => `(Get-Partition -DriveLetter ${letter} -ErrorAction Stop).DiskNumber`;
-      const r = await run("powershell", ["-NoProfile", "-NonInteractive", "-Command", `${disk(one)} -eq ${disk(other)}`]);
-      return r.code === 0 && r.stdout.trim() === "True";
+      const { code, stdout } = await run("powershell", ["-NoProfile", "-NonInteractive", "-Command", LETTERS_QUERY], powershellEnv());
+      const disksOf = (path: string): (string | undefined)[] =>
+        stdout.split(/\r?\n/).filter((line) => line.slice(0, 3).toUpperCase() === `${path.slice(0, 2).toUpperCase()}=`).map((line) => /\d+/.exec(line)?.[0]);
+      const [one, other] = [disksOf(dir), disksOf(home)];
+      return code !== 0 || [...one, ...other].includes(undefined) || one.length === 0 || other.length === 0 ? null : one.some((disk) => other.includes(disk));
     }
-    if (platform !== "darwin") return false;
+    if (platform !== "darwin") return null;
     let volume = dir;
     while (dirname(volume) !== volume && (await deviceOf(dirname(volume))) === volumeOfDir) volume = dirname(volume);
     const { code, stdout } = await run("diskutil", ["info", "-plist", volume]);
-    return code === 0 && (plistSays(stdout, "RemovableMediaOrExternalDevice", "<false/>") || plistSays(stdout, "BusProtocol", "<string>Disk Image</string>"));
+    if (code !== 0) return null;
+    if (plistSays(stdout, "BusProtocol", "<string>Disk Image</string>") || plistSays(stdout, "RemovableMediaOrExternalDevice", "<false/>")) return true;
+    return plistSays(stdout, "RemovableMediaOrExternalDevice", "<true/>") ? false : null;
   } catch {
-    return false;
+    return null;
   }
 }

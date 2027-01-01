@@ -167,26 +167,31 @@ describe("a disk that does not answer", () => {
 describe("another volume of the same disk", () => {
   const tool = (calls: unknown[], result: Partial<ToolResult>): RunTool => async (name, args, env) => (calls.push([name, args, env?.KEYREF_LETTER]), { code: 0, stdout: "", stderr: "", ...result });
   const plist = (external: boolean, bus: string): string => `<dict><key>BusProtocol</key>\n\t<string>${bus}</string><key>RemovableMediaOrExternalDevice</key>\n\t<${external}/></dict>`;
-  test.each([["a partition of the built-in disk", plist(false, "Apple Fabric"), true], ["a disk image", plist(true, "Disk Image"), true], ["a USB disk", plist(true, "USB"), false], ["nothing that can be read", "", false]])("macOS, %s", async (_name, stdout, same) => {
+  test.each([["a partition of the built-in disk", plist(false, "Apple Fabric"), true], ["a disk image", plist(true, "Disk Image"), true], ["a USB disk", plist(true, "USB"), false], ["nothing that can be read", "", null]])("macOS, %s", async (_name, stdout, same) => {
     const calls: unknown[] = [];
     const dir = await folderIn(disk.path);
     expect(await sharesDrive({ dir, home, run: tool(calls, { stdout }), platform: "darwin", deviceOf })).toBe(same);
     expect(calls).toEqual([["diskutil", ["info", "-plist", disk.path], undefined]]); // the volume, not the folder: diskutil knows no folders
   });
-  test("Windows: asks whether both letters are on one disk; an error says no", async () => {
-    const calls: [string, readonly string[], string][] = [];
-    const ask = (result: Partial<ToolResult>, dir = "D:\\keyref-backup") => sharesDrive({ dir, home: "C:\\Users\\x\\keyref", run: tool(calls, result), platform: "win32", deviceOf: async (path) => BigInt(path.charCodeAt(0)) });
-    expect([await ask({ stdout: "True\r\n" }), await ask({ stdout: "False\r\n" }), await ask({ code: 1, stdout: "True" })]).toEqual([true, false, false]);
-    expect(calls[0]![0]).toBe("powershell");
-    expect(calls[0]![1].at(-1)).toContain("-DriveLetter D");
-    expect(calls[0]![1].at(-1)).toContain("-DriveLetter C");
+  // The words in the names of the partitions are in the language of Windows; only the first number is the disk.
+  const LISTS = { same: "C:=Disk #0, Partition #2\r\nD:=Disk #0, Partition #3\r\n", usb: "C:=\ub514\uc2a4\ud06c #0, \ud30c\ud2f0\uc158 #2\r\nD:=\ub514\uc2a4\ud06c #1, \ud30c\ud2f0\uc158 #0\r\n", spanned: "C:=Disk #0, Partition #1\r\nD:=Disk #1, Partition #0\r\nD:=Disk #0, Partition #4\r\n" };
+  const onWindows = (result: Partial<ToolResult>, calls: unknown[] = []) => sharesDrive({ dir: "d:\\keyref-backup", home: "C:\\Users\\x\\keyref", run: tool(calls, result), platform: "win32", deviceOf: async (path) => BigInt(path.charCodeAt(0)) });
+  test("Windows: are both letters on one disk", async () => {
+    const calls: [string, readonly string[]][] = [];
+    expect([await onWindows({ stdout: LISTS.same }, calls), await onWindows({ stdout: LISTS.usb }), await onWindows({ stdout: LISTS.spanned })]).toEqual([true, false, true]);
+    expect(calls.map((c) => c[0])).toEqual(["powershell"]);
+    expect(calls[0]![1].at(-1)).toContain("Win32_LogicalDiskToPartition"); // Get-Partition may need an administrator
+  });
+  test("Windows: an error, or a letter that is on no disk it knows, is no answer", async () => {
+    expect([await onWindows({ code: 1, stdout: LISTS.usb }), await onWindows({ stdout: "" }), await onWindows({ stdout: "C:=Disk #0, Partition #2" })]).toEqual([null, null, null]);
   });
   test("the same volume: yes, and no tool is asked", async () => {
     const calls: unknown[] = [];
     expect(await sharesDrive({ dir: await folderIn(user), home, run: tool(calls, { stdout: plist(true, "USB") }), platform: "darwin", deviceOf })).toBe(true);
     expect(calls).toEqual([]);
   });
-  test("a tool that fails to start says no", async () => {
-    expect(await sharesDrive({ dir: await folderIn(disk.path), home, run: async () => Promise.reject(new Error("x")), platform: "darwin", deviceOf })).toBe(false);
+  test("a tool that fails gives no answer, which is not another disk", async () => {
+    expect(await sharesDrive({ dir: await folderIn(disk.path), home, run: async () => Promise.reject(new Error("x")), platform: "darwin", deviceOf })).toBeNull();
+    expect(await sharesDrive({ dir: await folderIn(disk.path), home, run: tool([], { code: 1, stdout: plist(true, "USB") }), platform: "darwin", deviceOf })).toBeNull();
   });
 });

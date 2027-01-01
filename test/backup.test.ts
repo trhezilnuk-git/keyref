@@ -273,6 +273,91 @@ describe("the state says what is there now", () => {
     await a.backup.tick();
     expect(await shown()).toMatchObject({ changed: true, late: true });
   });
+  describe("is it on another disk: asked when the app starts and with each backup, also for a folder that is chosen already", () => {
+    let asked: string[];
+    let answer: boolean | null;
+    // What 0.1 left: no answer to the question and no size of the last file.
+    const fromOldVersion = async (): Promise<BackupFile> => {
+      twoDisks();
+      await backedUp();
+      const { lastBytes: _bytes, diskChecked: _checked, ...old } = await state();
+      a.core.lock();
+      writeFileSync(join(a.home, "backup.json"), JSON.stringify(old));
+      a = await world.computer("a", { home: a.home }); // the new version starts
+      [asked, answer] = [[], false];
+      world.disks.sharesDrive = async (dir) => (asked.push(dir), answer);
+      return old as BackupFile;
+    };
+    const started = async (ready: () => Promise<boolean>): Promise<void> => {
+      const stop = a.backup.start();
+      try {
+        for (let i = 0; i < 100 && !(await ready()); i++) await Bun.sleep(20);
+      } finally {
+        stop();
+      }
+    };
+    const checked = async (): Promise<boolean> => (await shown())?.diskChecked === true;
+
+    test("a good USB disk after the update: not known for a moment, then known by itself, with the same folder and file", async () => {
+      const old = await fromOldVersion();
+      expect(await shown()).toMatchObject({ there: "file", sameDisk: false, diskChecked: false });
+      expect(asked).toEqual([]); // looking at the state starts no program
+      await started(checked);
+      expect(await shown()).toMatchObject({ there: "file", sameDisk: false, diskChecked: true, changed: false, late: false, lastError: null });
+      expect(await state()).toEqual({ ...old, diskChecked: true });
+      await minutes(5);
+      await shown();
+      expect(asked).toEqual([folder()]); // once
+    });
+    test("also while the computer is locked", async () => {
+      await fromOldVersion();
+      a.core.lock();
+      await started(checked);
+      expect(await checked()).toBe(true);
+    });
+    test("the other volume of the computer's own disk, chosen with the old version: the same disk", async () => {
+      await fromOldVersion();
+      answer = true;
+      await started(checked);
+      expect(await shown()).toMatchObject({ there: "file", sameDisk: true, diskChecked: true });
+    });
+    test("the disk is unplugged at the start: asked when it is back, without a restart or a changed key", async () => {
+      await fromOldVersion();
+      disk.unplug();
+      await started(async () => false);
+      expect([await checked(), asked]).toEqual([false, []]);
+      disk.plug();
+      await minutes(1);
+      expect([await checked(), asked]).toEqual([true, [folder()]]);
+    });
+    test("no answer: still not known, and asked again after a minute, not at every tick", async () => {
+      await fromOldVersion();
+      answer = null;
+      await started(async () => asked.length > 0);
+      await minutes(0.5);
+      expect([await checked(), asked.length]).toEqual([false, 1]);
+      answer = false;
+      await minutes(1);
+      expect([await checked(), asked.length]).toEqual([true, 2]);
+    });
+    test("each backup asks once more, and what was known stays when there is no answer", async () => {
+      await fromOldVersion();
+      await a.backup.now();
+      expect([await checked(), asked.length]).toEqual([true, 1]);
+      answer = null;
+      await a.backup.now();
+      expect([await checked(), (await shown())?.sameDisk, asked.length]).toEqual([true, false, 2]);
+      answer = true;
+      await a.backup.now();
+      expect([await checked(), (await shown())?.sameDisk, asked.length]).toEqual([true, true, 3]);
+    });
+    test("a folder chosen without an answer is not known either", async () => {
+      await fromOldVersion();
+      answer = null;
+      await a.backup.setFolder(disk.path, false);
+      expect(await shown()).toMatchObject({ sameDisk: false, diskChecked: false });
+    });
+  });
   test("a cloud folder by its name only is no cloud place", async () => {
     await fsp.mkdir(join(world.root, "user", "Sync"));
     await a.backup.setFolder(join(world.root, "user", "Sync"), true);

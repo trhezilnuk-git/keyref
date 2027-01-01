@@ -8,7 +8,7 @@ import { ko } from "./helpers/ui-text";
 setDefaultTimeout(60_000);
 const minutesAgo = (n: number): string => new Date(Date.now() - n * 60_000).toISOString();
 const FOLDER = {
-  dir: "/Volumes/KEYS/keyref-backup", cloud: false, cloudPlace: false, sameDisk: false, there: "file", changed: false, late: false,
+  dir: "/Volumes/KEYS/keyref-backup", cloud: false, cloudPlace: false, sameDisk: false, there: "file", diskChecked: true, changed: false, late: false,
   lastOkAt: minutesAgo(60), lastFile: "a.krbak", lastBytes: 84_000, lastTriedAt: minutesAgo(60), lastError: null, pendingSince: null,
 };
 const backup = (over: object = {}) => ({ folder: { ...FOLDER, ...over }, places: [], restorePending: false, recovered: null });

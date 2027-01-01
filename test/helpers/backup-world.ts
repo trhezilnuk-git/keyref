@@ -45,7 +45,7 @@ export type ComputerOptions = {
   start?: number;
 };
 // disks.deviceOf: which disk a path is on, for a test that needs two; bus: how diskutil says the second one is connected; the others stand in for a disk that does not answer.
-export type Disks = { deviceOf?: DeviceOf; look?: BackupDeps["look"]; bus?: string; places?: BackupDeps["places"] };
+export type Disks = { deviceOf?: DeviceOf; look?: BackupDeps["look"]; bus?: string; sharesDrive?: BackupDeps["sharesDrive"]; places?: BackupDeps["places"] };
 export type BackupWorld = { root: string; places: Place[]; disks: Disks; computer(name: string, opts?: ComputerOptions): Promise<Computer>; dispose(): Promise<void> };
 
 export const ref = (name: string): string => `keyref://svc/${name}?mcp=keyref`;
@@ -125,9 +125,10 @@ export async function makeBackupWorld(fx: Fixture): Promise<BackupWorld> {
       look: (folder) => (disks.look ?? createLook({ home, userHome, env: {}, ...(disks.deviceOf ? { deviceOf: disks.deviceOf } : {}) }))(folder),
       places: () => (disks.places ?? shared.places)(),
       sharesDrive: (dir) =>
+        disks.sharesDrive?.(dir) ??
         sharesDrive({
           dir, home, platform: "darwin", ...(disks.deviceOf ? { deviceOf: disks.deviceOf } : {}),
-          run: async () => ({ code: 0, stderr: "", stdout: `<key>BusProtocol</key><string>${disks.bus ?? "USB"}</string>` }),
+          run: async () => ({ code: 0, stderr: "", stdout: `<key>BusProtocol</key><string>${disks.bus ?? "USB"}</string><key>RemovableMediaOrExternalDevice</key><true/>` }),
         }),
       waits: { status: 200, make: 400 },
     });
