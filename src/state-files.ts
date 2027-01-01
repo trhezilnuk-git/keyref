@@ -209,6 +209,7 @@ const backupSchema = z.strictObject({
   folderId: z.string().regex(/^[0-9a-f]{32}$/),
   cloud: z.boolean(),
   sameDisk: z.boolean(),
+  diskChecked: z.boolean().optional(), // not in a file of 0.1: sameDisk is then only about the volume
   lastOkAt: z.string().nullable(),
   lastHead: z.string().nullable(),
   lastFile: z.string().nullable(),

@@ -7,7 +7,7 @@ const { backupChoice, PASSING } = await import(`./backup-choice.js${new URL(impo
 const STALE_DAYS = 7;
 const DAY_MS = 86_400_000;
 // What the band about GitHub adds about the other backup, by its state.
-const FILES_TAIL = { done: "done", off: "off", unread: "unread", unseen: "unread" };
+const FILES_TAIL = { done: "done", off: "off", unread: "unread", unseen: "unread", checking: "unread", uncheckable: "unread" };
 
 // Nobody has to do anything about the PASSING reasons: keyref tries again by itself, and the chip says it as before.
 const isStopped = (remote) => remote?.mode === "stopped" && !PASSING.includes(remote.reason);
@@ -73,10 +73,13 @@ export function buildAlertBands({ el, t, alerts, run }) {
  */
 export function chipOf({ t, remote, backup, sync }) {
   if (backup?.restorePending) return { text: t("chip.undo"), kind: "problem", href: "#/settings/restore" };
-  if (remote?.mode === "off" && backupChoice({ remote, backup, sync }).files === "done") return { text: t("chip.files"), kind: "synced", href: "#/settings/backup" };
+  const { github, files } = backupChoice({ remote, backup, sync });
+  if (remote?.mode === "off" && files === "done") return { text: t("chip.files"), kind: "synced", href: "#/settings/backup" };
+  if (remote?.mode === "off" && files === "checking") return { text: t("chip.checking"), kind: "pending", href: "#/settings/backup" };
+  if (remote?.mode === "off" && files === "uncheckable") return { text: t("chip.uncheckable"), kind: "off", href: "#/settings/backup" };
   if (remote?.mode === "off") return { text: t("chip.off"), kind: "off", href: "#/settings/github" };
   if (isStopped(remote)) return { text: t("chip.stopped"), kind: "problem", href: "#/settings/github" };
-  if (backupChoice({ remote, backup, sync }).github === "old") return { text: t("chip.old"), kind: "pending", href: "#/settings/github" };
+  if (github === "old") return { text: t("chip.old"), kind: "pending", href: "#/settings/github" };
   return null;
 }
 

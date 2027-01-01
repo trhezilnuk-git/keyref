@@ -1,9 +1,11 @@
 // What the folder of the file backup is like right now (D185): is the last file in it, is its disk away, is it on another disk
 // than the computer or in the real place of a cloud program. Names and sizes only: no backup file is opened.
 import * as fsp from "node:fs/promises";
+import { hostname } from "node:os";
 import { dirname, join, relative, sep, win32 } from "node:path";
 import { isThatFolder } from "./backup-folder";
-import { runTool, type RunTool } from "./platform";
+import { hostOf, isThisComputer, networkSource } from "./network-drive";
+import { powershellEnv, runTool, type RunTool } from "./platform";
 import type { BackupFile } from "./state-files";
 
 // away: the whole disk is not there. no-folder: the disk is there and the folder is not (or is another one). unseen: no answer.
@@ -22,6 +24,9 @@ const below = (path: string, folder: string): string[] => {
   return rest[0] === ".." || rest[0] === "" || win32.isAbsolute(rest[0] ?? "") ? [] : rest;
 };
 
+// A drive, the folder of the person or one above it is no folder of OneDrive, whatever the variable says: every folder would be a cloud.
+const isWide = (place: string, userHome: string): boolean => dirname(place) === place || place.toLowerCase() === userHome.toLowerCase() || below(userHome, place).length > 0;
+
 // Only a place that the system or the program itself gives to a cloud, by where the folder really is. A name proves nothing.
 async function isCloudPlace(dir: string, userHome: string, env: Env, platform: NodeJS.Platform): Promise<boolean> {
   const real = await fsp.realpath(dir);
@@ -30,10 +35,12 @@ async function isCloudPlace(dir: string, userHome: string, env: Env, platform: N
     return below(real, join(library, "Mobile Documents", "com~apple~CloudDocs")).length > 0 || below(real, join(library, "CloudStorage")).length > 1; // in a program's folder, not beside it
   }
   if (platform !== "win32") return false;
+  const user = await fsp.realpath(userHome).catch(() => userHome);
   for (const name of ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"]) {
     const place = env[name];
     if (!place || (await fsp.lstat(place).then((s) => s.isSymbolicLink(), () => true))) continue; // a junction is a link here too
-    if (below(real, await fsp.realpath(place)).length > 0) return true;
+    const given = await fsp.realpath(place);
+    if (!isWide(given, user) && below(real, given).length > 0) return true;
   }
   return false;
 }
@@ -84,33 +91,50 @@ export function patient<T>(ask: (key: string) => Promise<T>): (key: string, limi
 }
 
 const DRIVE_TIMEOUT_MS = 5000;
-const LETTER_RE = /^[A-Za-z](?=:)/;
 const plistSays = (plist: string, key: string, value: string): boolean => new RegExp(`<key>${key}</key>\\s*${value}`).test(plist);
+
+// Where each letter leads: a network drive "Z:=\\nas\backup", then a disk "D:=Disk #1, Partition #0", with words in the language of
+// Windows. Not Get-Partition: the storage commands may want an administrator. scripts/ci-disk-query.ts asks it as a user who is none.
+const LETTERS_QUERY =
+  "$ErrorActionPreference='Stop'; Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=4' | ForEach-Object { $_.DeviceID + '=' + $_.ProviderName }; Get-CimInstance Win32_LogicalDiskToPartition | ForEach-Object { $_.Dependent.DeviceID + '=' + $_.Antecedent.DeviceID }";
+
+const ownName = (): string => hostname().split(".")[0]!;
 
 /**
  * Is the folder on a disk that breaks together with the computer? The same volume, or another volume of the built-in disk, which
- * has a number of its own. Asked once, when the folder is chosen. A tool that does not answer says no.
- * shortcut: a virtual disk file (VHD) on Windows is not noticed; ask Get-Disk for its bus type when someone keeps backups in one.
+ * has a number of its own. A network drive is another device, unless this computer is connected to itself (D187). null: no answer, which is not "another disk".
+ * shortcut: a virtual disk file (VHD) on Windows is not noticed; ask Win32_DiskDrive for its model when someone keeps backups in one.
  */
-export async function sharesDrive(opts: { dir: string; home: string; run?: RunTool; platform?: NodeJS.Platform; deviceOf?: DeviceOf }): Promise<boolean> {
+export async function sharesDrive(opts: { dir: string; home: string; run?: RunTool; platform?: NodeJS.Platform; deviceOf?: DeviceOf }): Promise<boolean | null> {
   const { dir, home, platform = process.platform, deviceOf = deviceOfPath } = opts;
   const run: RunTool = opts.run ?? ((tool, args, env, input) => runTool(tool, args, env, input, DRIVE_TIMEOUT_MS));
-  const volumeOfDir = await deviceOf(dir);
-  if (volumeOfDir === (await deviceOf(home))) return true;
   try {
+    const volumeOfDir = await deviceOf(dir);
+    if (volumeOfDir === (await deviceOf(home))) return true;
     if (platform === "win32") {
-      const [one, other] = [LETTER_RE.exec(dir)?.[0], LETTER_RE.exec(home)?.[0]];
-      if (!one || !other) return false;
-      const disk = (letter: string): string => `(Get-Partition -DriveLetter ${letter} -ErrorAction Stop).DiskNumber`;
-      const r = await run("powershell", ["-NoProfile", "-NonInteractive", "-Command", `${disk(one)} -eq ${disk(other)}`]);
-      return r.code === 0 && r.stdout.trim() === "True";
+      const { code, stdout } = await run("powershell", ["-NoProfile", "-NonInteractive", "-Command", LETTERS_QUERY], powershellEnv());
+      const answersFor = (path: string): string[] =>
+        stdout.split(/\r?\n/).filter((line) => line.slice(0, 3).toUpperCase() === `${path.slice(0, 2).toUpperCase()}=`).map((line) => line.slice(3));
+      const host = answersFor(dir).map(hostOf).find((found) => found !== null);
+      if (host) return isThisComputer(host, [ownName()]); // it came first, so it counts also when the disks are refused
+      const disksOf = (path: string): (string | undefined)[] => answersFor(path).map((answer) => /\d+/.exec(answer)?.[0]);
+      const [one, other] = [disksOf(dir), disksOf(home)];
+      return code !== 0 || [...one, ...other].includes(undefined) || one.length === 0 || other.length === 0 ? null : one.some((disk) => other.includes(disk));
     }
-    if (platform !== "darwin") return false;
+    if (platform !== "darwin") return null;
     let volume = dir;
     while (dirname(volume) !== volume && (await deviceOf(dirname(volume))) === volumeOfDir) volume = dirname(volume);
+    const source = networkSource((await run("mount", [])).stdout, volume);
+    if (source !== null) {
+      const host = hostOf(source);
+      const names = [await run("scutil", ["--get", "ComputerName"]), await run("scutil", ["--get", "LocalHostName"])];
+      return host === null || names.some((name) => name.code !== 0) ? null : isThisComputer(host, [ownName(), ...names.map((name) => name.stdout)]);
+    }
     const { code, stdout } = await run("diskutil", ["info", "-plist", volume]);
-    return code === 0 && (plistSays(stdout, "RemovableMediaOrExternalDevice", "<false/>") || plistSays(stdout, "BusProtocol", "<string>Disk Image</string>"));
+    if (code !== 0) return null;
+    if (plistSays(stdout, "BusProtocol", "<string>Disk Image</string>") || plistSays(stdout, "RemovableMediaOrExternalDevice", "<false/>")) return true;
+    return plistSays(stdout, "RemovableMediaOrExternalDevice", "<true/>") ? false : null;
   } catch {
-    return false;
+    return null;
   }
 }

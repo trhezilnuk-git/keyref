@@ -21,7 +21,7 @@ const ON = { mode: "on", repo: "octo-fake/vault-fake", account: "octo-fake", rea
 const ago = (minutes: number): string => new Date(NOW - minutes * 60_000).toISOString();
 const SENT = { status: "synced", lastSyncedAt: ago(1), lastSeenRemote: "a".repeat(40), problem: null as string | null };
 const files = (extra: Record<string, unknown> = {}) => ({
-  folder: { dir: "/Volumes/KEYS/keyref-backup", cloud: null, sameDisk: false, lastOkAt: AT, lastError: null, pendingSince: null, lastFile: "a.krbak", lastBytes: 84_000, there: "file", cloudPlace: false, changed: false, late: false, ...extra },
+  folder: { dir: "/Volumes/KEYS/keyref-backup", cloud: null, sameDisk: false, lastOkAt: AT, lastError: null, pendingSince: null, lastFile: "a.krbak", lastBytes: 84_000, there: "file", cloudPlace: false, diskChecked: true, changed: false, late: false, ...extra },
   places: [], restorePending: false, recovered: null,
 });
 const NO_FILES = { ...files(), folder: null };
@@ -62,6 +62,16 @@ const STATES: [string, State, [string | null, string | null, string, string[], s
   ["a cloud by its name only, on this disk", both(OFF, files({ sameDisk: true, cloud: true })), ["mark.one", "mark.one", "settings.backup_needed", ["same-disk"], "chip.off"]],
   ["a change waits too long, without an error", both(OFF, files({ changed: true, late: true, pendingSince: ago(20) })), ["mark.one", "mark.one", "settings.backup_needed", [], "chip.off"]],
   ["a change waits since a moment", both(OFF, files({ changed: true, pendingSince: ago(2) })), ["mark.skip", "mark.done", "settings.backup_done", [], "chip.files"]],
+  ["another disk or not: not checked yet", both(OFF, files({ diskChecked: false })), ["mark.one", "mark.one", "settings.backup_unknown", [], "chip.checking"]],
+  ["another disk or not: cannot be checked", both(OFF, files({ diskChecked: false, diskUncheckable: true })), ["mark.one", "mark.one", "settings.backup_needed", [], "chip.uncheckable"]],
+  ["cannot be checked, and unplugged", both(OFF, files({ there: "away", diskChecked: false, diskUncheckable: true })), ["mark.one", "mark.one", "settings.backup_needed", [], "chip.uncheckable"]],
+  ["cannot be checked, GitHub works", both(ON, files({ diskChecked: false, diskUncheckable: true })), ["mark.done", "mark.skip", "settings.backup_done", [], null]],
+  ["cannot be checked, GitHub stopped", both({ ...ON, mode: "stopped", reason: "public" }, files({ diskChecked: false, diskUncheckable: true })), ["mark.one", "mark.one", "settings.backup_needed", ["stopped"], "chip.stopped"]],
+  ["a state without that check", both(OFF, files({ diskChecked: undefined })), ["mark.one", "mark.one", "settings.backup_unknown", [], "chip.checking"]],
+  ["not checked yet, and unplugged", both(OFF, files({ there: "away", diskChecked: false })), ["mark.one", "mark.one", "settings.backup_unknown", [], "chip.checking"]],
+  ["not checked yet, GitHub works", both(ON, files({ diskChecked: false })), ["mark.done", null, "settings.backup_some", [], null]],
+  ["not checked yet, GitHub stopped", both({ ...ON, mode: "stopped", reason: "public" }, files({ diskChecked: false })), ["mark.one", "mark.one", "settings.backup_unknown", ["stopped"], "chip.stopped"]],
+  ["a real cloud place on this disk needs no such check", both(OFF, files({ sameDisk: true, cloudPlace: true, diskChecked: false })), ["mark.skip", "mark.done", "settings.backup_done", [], "chip.files"]],
   ["the disk does not answer", both(OFF, files({ there: "unseen" })), ["mark.one", "mark.one", "settings.backup_unknown", [], "chip.off"]],
   ["a state without the look at the disk", both(OFF, files({ there: undefined })), ["mark.one", "mark.one", "settings.backup_unknown", [], "chip.off"]],
   ["the repository was deleted", both({ ...ON, mode: "stopped", reason: "no-access" }, NO_FILES), ["mark.one", "mark.one", "settings.backup_needed", ["stopped"], "chip.stopped"]],
@@ -204,10 +214,28 @@ describe("D185: the page says what is there now and what to do", () => {
     expect(s.on.text()).toContain(ko("backup.cloud_guess"));
     expect(s.on.text()).not.toContain(ko("backup.cloud_unknown"));
   });
+  test("not checked yet: says so and what comes next, and does not send the person to choose a folder", () => {
+    const s = page({ diskChecked: false });
+    expect(s.on.text()).toContain(ko("choice.why.files.checking"));
+    expect(s.row("backup").textContent).toContain("확인 중");
+    expect(primary(s)).toEqual([[ko("backup.now"), "button"]]);
+    (s.model as any).backup = files();
+    s.view.update();
+    expect(s.mark("backup")!.textContent).toBe(ko("mark.done"));
+  });
+  test("a disk that cannot be checked: says so and what to do, never that it is still checking", () => {
+    for (const extra of [{}, { there: "away" }]) {
+      const s = page({ diskChecked: false, diskUncheckable: true, ...extra });
+      expect(s.on.text()).toContain(ko("choice.why.files.uncheckable"));
+      expect(s.on.text()).toContain("다른 USB나 외장 디스크");
+      expect(s.row("backup").textContent).toContain("확인할 수 없음");
+      for (const text of [s.on.text(), s.row("backup").textContent]) expect(text).not.toContain("확인 중");
+    }
+  });
   test("only a backup that counts wears the green badge", () => {
     const green = (extra: Record<string, unknown>) => page(extra).on.all().some((n) => n.tag === "span" && n.props.class === "badge ok" && n.textContent === ko("backup.ok"));
     expect([green({}), green({ there: "away" })]).toEqual([true, true]);
-    for (const extra of [{ there: "no-file" }, { there: "no-folder" }, { there: "unseen" }, { there: "away", changed: true }, { late: true }, { sameDisk: true }, { lastError: "no-space" }]) expect([extra, green(extra)]).toEqual([extra, false]);
+    for (const extra of [{ there: "no-file" }, { there: "no-folder" }, { there: "unseen" }, { diskChecked: false }, { diskChecked: false, diskUncheckable: true }, { there: "away", changed: true }, { late: true }, { sameDisk: true }, { lastError: "no-space" }]) expect([extra, green(extra)]).toEqual([extra, false]);
   });
   test("the open page follows when the folder is deleted", () => {
     const s = page({});

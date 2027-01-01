@@ -17,6 +17,9 @@ const TICK_MS = 10_000;
 const QUIET_MS = 60_000; // after the last change
 const LONGEST_WAIT_MS = 5 * 60_000; // after the first one, however many follow
 const RETRY_MS = 10 * 60_000;
+const DRIVE_RETRY_MS = 60_000; // after a question about the disk that got no answer, then twice as long each time
+const DRIVE_RETRY_MAX_MS = 60 * 60_000;
+const DRIVE_TRIES = 3; // without an answer: the disk cannot be checked, which the screen says (D187)
 const KEEP = 5;
 const CUT_WRITE_RE = /^\d{8}-\d{6}Z\.krbak\.[0-9a-f]{16}\.part$/; // what writeBackupFile leaves when the power goes
 
@@ -24,9 +27,9 @@ const LATE_MS = 15 * 60_000; // a change that waits longer than this is not "bac
 const WAITS = { status: 2000, make: 30_000 }; // how long a disk may take to answer: the screen waits, a backup
 
 // How it is now, not how it was after the last backup (D185). there, sameDisk, cloudPlace: src/backup-place.ts. lastBytes: null when
-// the last file is not there. changed: a key is not in the last backup. late: and that for too long, whatever the reason.
+// the last file is not there. diskChecked: sameDisk false is an answer and no guess. diskUncheckable: asked often enough, and no answer. changed: a key is not in the last backup. late: and that for too long, whatever the reason.
 export type BackupFolderView = Omit<BackupFile, "format" | "folderId" | "lastHead" | "lastBytes"> &
-  Pick<Look, "there" | "cloudPlace"> & { lastBytes: number | null; changed: boolean; late: boolean };
+  Pick<Look, "there" | "cloudPlace"> & { diskChecked: boolean; diskUncheckable: boolean; lastBytes: number | null; changed: boolean; late: boolean };
 export type BackupStatus = { folder: BackupFolderView | null; places: readonly Place[]; restorePending: boolean };
 export type BackupPort = {
   // Begins the backups the daemon makes by itself; the answer ends them.
@@ -46,7 +49,7 @@ export type BackupDeps = {
   now(): number;
   places(): Promise<readonly Place[]>;
   look?(folder: LookedAt): Promise<Look>;
-  sharesDrive?(dir: string): Promise<boolean>;
+  sharesDrive?(dir: string): Promise<boolean | null>;
   waits?: typeof WAITS;
   log(line: string): void; // codes only
 };
@@ -59,14 +62,55 @@ export function createBackup(deps: BackupDeps): BackupPort & { tick(): Promise<v
   let seen: { head: string; first: number; last: number } | null = null;
   let locked = true;
   let tooBig: string | null = null; // the commit that did not fit: the same one never will
+  let driveDue: number | null = 0; // from when on to ask whether the folder is on another disk; null: asked since the start
+  let unanswered = 0; // questions about this folder in a row
   const { look = createLook(deps), waits = WAITS } = deps;
+  const askDrive = patient((dir) => deps.sharesDrive?.(dir) ?? sharesDrive({ dir, home: deps.home }));
+  async function onOwnDrive(dir: string): Promise<boolean | null> {
+    const sameDisk = await askDrive(dir, waits.make);
+    driveDue = sameDisk === null ? deps.now() + Math.min(DRIVE_RETRY_MS * 2 ** unanswered, DRIVE_RETRY_MAX_MS) : null;
+    unanswered = sameDisk === null ? unanswered + 1 : 0;
+    return sameDisk;
+  }
   const looks = patient((folder) => look(JSON.parse(folder) as LookedAt));
   const placesOf = patient(() => deps.places());
+  const prepared = patient((choice) => {
+    const { path, acceptCloud } = JSON.parse(choice) as { path: string; acceptCloud: boolean };
+    return prepareFolder(path, { home: deps.home, userHome: deps.userHome, acceptCloud });
+  });
   let lastPlaces: readonly Place[] = [];
 
   // No answer in time: not known. It is not asked in the write queue, so a disk that hangs holds no save.
   const lookNow = async ({ dir, folderId, sameDisk, lastFile, lastBytes }: BackupFile, limitMs: number): Promise<Look> =>
     (await looks(JSON.stringify({ dir, folderId, sameDisk, lastFile, lastBytes }), limitMs)) ?? { there: "unseen", sameDisk, cloudPlace: false, bytes: null };
+
+  const isHere = ({ there }: Look): boolean => there === "file" || there === "no-file";
+
+  // Is the folder that was chosen on another disk than the computer? This starts a program, so it is asked once after the start, as
+  // soon as the disk is there, and with each backup, and never for a look at the state. Outside the write queue, as every look.
+  async function checkDrive(folder: BackupFile): Promise<Look> {
+    const seenNow = await lookNow(folder, waits.make);
+    if (!isHere(seenNow)) return seenNow;
+    const sameDisk = await onOwnDrive(folder.dir);
+    if (sameDisk === null || (folder.diskChecked === true && folder.sameDisk === sameDisk)) return seenNow;
+    await deps.core.enqueue(async () => {
+      const latest = await readBackup(deps.home);
+      if (latest?.dir === folder.dir && latest.folderId === folder.folderId) await writeBackup(deps.home, { ...latest, sameDisk, diskChecked: true });
+    }, { vault: false });
+    return seenNow;
+  }
+
+  async function checkDriveWhenDue(): Promise<void> {
+    if (driveDue === null) return;
+    try {
+      const folder = await readBackup(deps.home);
+      if (folder === null) return;
+      if (deps.now() >= driveDue) await checkDrive(folder);
+      else if (!isHere(await lookNow(folder, waits.make))) driveDue = 0; // plugged in again: asked at once
+    } catch (err) {
+      deps.log(`disk of the backup not checked: ${codeOf(err)}`);
+    }
+  }
 
   // Since when a record waits for its commit: normally for a moment, but a git that cannot commit leaves it there. Infinity: none
   // does. A git that hangs holds the state no longer than a disk does.
@@ -133,7 +177,7 @@ export function createBackup(deps: BackupDeps): BackupPort & { tick(): Promise<v
   }
 
   async function now(): Promise<{ file: string; at: string }> {
-    if ((await lookNow(await chosenFolder(), waits.make)).there === "unseen") throw new KeyrefError("unavailable", "the disk of the backup folder does not answer", { reason: "no-answer" });
+    if ((await checkDrive(await chosenFolder())).there === "unseen") throw new KeyrefError("unavailable", "the disk of the backup folder does not answer", { reason: "no-answer" });
     return deps.core.enqueue(async () => make(await chosenFolder()));
   }
 
@@ -154,6 +198,7 @@ export function createBackup(deps: BackupDeps): BackupPort & { tick(): Promise<v
   }
 
   async function tick(): Promise<void> {
+    await checkDriveWhenDue(); // also while locked
     const unlocked = locked;
     locked = deps.core.keys() === null;
     if (locked) return;
@@ -171,7 +216,8 @@ export function createBackup(deps: BackupDeps): BackupPort & { tick(): Promise<v
     now,
     tick,
     start() {
-      let running = false;
+      let running = true;
+      void checkDriveWhenDue().finally(() => (running = false));
       const timer = setInterval(() => {
         if (running) return;
         running = true;
@@ -180,18 +226,23 @@ export function createBackup(deps: BackupDeps): BackupPort & { tick(): Promise<v
       timer.unref();
       return () => clearInterval(timer);
     },
-    setFolder: (path, acceptCloud) =>
-      deps.core.enqueue(async () => {
-        const { dir, folderId, cloud } = await prepareFolder(path, { home: deps.home, userHome: deps.userHome, acceptCloud });
-        const sameDisk = await (deps.sharesDrive?.(dir) ?? sharesDrive({ dir, home: deps.home }));
+    async setFolder(path, acceptCloud) {
+      // Outside the write queue, as every look: a disk that stops holds no save.
+      const made = await prepared(JSON.stringify({ path, acceptCloud }), waits.make);
+      if (made === null) throw new KeyrefError("unavailable", "the disk of the chosen folder does not answer", { reason: "no-answer" });
+      const { dir, folderId, cloud } = made;
+      unanswered = 0;
+      const sameDisk = await onOwnDrive(dir);
+      await deps.core.enqueue(async () => {
         const before = await readBackup(deps.home).catch(() => null); // a file that cannot be read is replaced by this choice
         await writeBackup(deps.home, {
-          format: 1, dir, folderId, cloud, sameDisk,
+          format: 1, dir, folderId, cloud, sameDisk: sameDisk === true, diskChecked: sameDisk !== null,
           lastOkAt: null, lastHead: null, lastFile: null, lastTriedAt: null, lastError: null,
           pendingSince: before?.pendingSince ?? iso(),
         });
         seen = null;
-      }, { vault: false }),
+      }, { vault: false });
+    },
     off: () => deps.core.enqueue(() => removeBackup(deps.home), { vault: false }),
     async status() {
       const folder = await readBackup(deps.home);
@@ -208,7 +259,8 @@ export function createBackup(deps: BackupDeps): BackupPort & { tick(): Promise<v
       const since = Math.min(waiting ?? Infinity, folder.pendingSince === null ? Infinity : Date.parse(folder.pendingSince));
       const { bytes, ...live } = seenNow;
       const changes = { changed: head !== lastHead || waiting !== Infinity, late: deps.now() - since > LATE_MS };
-      return { folder: { ...shown, ...live, lastBytes: bytes, ...changes }, places: lastPlaces, restorePending };
+      const diskChecked = folder.diskChecked === true;
+      return { folder: { ...shown, ...live, diskChecked, diskUncheckable: !diskChecked && unanswered >= DRIVE_TRIES, lastBytes: bytes, ...changes }, places: lastPlaces, restorePending };
     },
   };
 }

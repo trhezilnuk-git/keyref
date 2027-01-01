@@ -7,7 +7,7 @@ import { en, ko } from "./helpers/ui-text";
 const { backupLine, buildBackupSettings, problemText, sizeText } = (await import(`../ui/backup-view.js?as-module`.toString())) as typeof import("../ui/backup-view.js");
 const page = usePage();
 const FOLDER = {
-  dir: "/Volumes/KEYS/keyref-backup", cloud: false, cloudPlace: false, sameDisk: false, there: "file", changed: false, late: false, lastOkAt: "2026-12-30T05:10:00.000Z", lastFile: "keyref-backup-3fa9c1d2-7b21e0aa-20261230-051000Z.krbak",
+  dir: "/Volumes/KEYS/keyref-backup", cloud: false, cloudPlace: false, sameDisk: false, there: "file", diskChecked: true, changed: false, late: false, lastOkAt: "2026-12-30T05:10:00.000Z", lastFile: "keyref-backup-3fa9c1d2-7b21e0aa-20261230-051000Z.krbak",
   lastTriedAt: "2026-12-30T05:10:00.000Z", lastError: null as string | null, pendingSince: null as string | null, lastBytes: 84_000 as number | null,
 };
 const PLACES = [{ name: "KEYS", path: "/Volumes/KEYS", freeBytes: 14e9 }, { name: "Backup HD", path: "/Volumes/Backup HD", freeBytes: 412e9 }];
