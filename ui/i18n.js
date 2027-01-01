@@ -46,6 +46,11 @@ export function makeText(dict, lang) {
   t.date = (iso) => (iso ? new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso)) : "—");
   t.second = (iso) => (iso ? new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "medium" }).format(new Date(iso)) : "—");
   t.day = (iso) => new Intl.DateTimeFormat(locale, { dateStyle: "long" }).format(new Date(iso));
+  // For a narrow column: the year only when it is not this one.
+  t.brief = (iso, now = new Date()) => {
+    const day = new Date(iso);
+    return new Intl.DateTimeFormat(locale, day.getFullYear() === now.getFullYear() ? { month: t.lang === "ko" ? "long" : "short", day: "numeric" } : { dateStyle: "medium" }).format(day);
+  };
   t.number = (n) => new Intl.NumberFormat(locale).format(n);
   return t;
 }

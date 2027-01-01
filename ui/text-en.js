@@ -172,7 +172,7 @@ export const TEXT = {
   "keys.filter_hint": "By name, service, description or the name the app reads.",
   "keys.col_name": "Name",
   "keys.col_ref": "Stand-in key",
-  "keys.col_env": "Name the app reads",
+  "keys.col_env": "App reads",
   "keys.col_projects": "Projects",
   "keys.col_when": "Last change",
   "keys.col_status": "Status",

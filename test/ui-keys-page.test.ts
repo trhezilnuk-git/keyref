@@ -12,6 +12,8 @@ const SHOWN_COLUMNS = `[...document.querySelectorAll("#main tbody tr:first-child
 const FK = `document.activeElement?.dataset.fk ?? null`;
 const LONG = "a-very-long-name-that-goes-on-and-on-without-any-space-in-it";
 const COUNT = 60;
+/** How many lines a text takes. */
+const LINES = `((n) => { const tops = new Set(), r = document.createRange(), texts = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); while (texts.nextNode()) { r.selectNodeContents(texts.currentNode); for (const b of r.getClientRects()) tops.add(Math.round(b.bottom)); } return tops.size; })`;
 
 /** What sticks out of a column: past its edge, or cut by its own box. A box that scrolls by itself (a code block) is fine. */
 const outOf = (column: string): string => `(() => {
@@ -66,11 +68,34 @@ describe("the keys screen, in Chrome", () => {
     expect(await page.js<string[]>(outOf("main"))).toEqual([]);
   });
 
-  test("390: a key is a block with its name, stand-in key and status, and no table head", async () => {
+  // D184: more keys at a glance. 56px: the name, one line about it, and the space around them.
+  test.each([["ko", 1440], ["en", 1440], ["ko", 1200], ["en", 1200]] as const)("%s %i: a usual key is two lines high, the head one line, and no word is broken", async (lang, width) => {
+    await page.js(`document.querySelector('#lang button[data-value="${lang}"]').click()`);
+    try {
+      await open(width);
+      const seen = await page.js<{ rows: number[]; lines: number[]; words: number[] }>(`(() => {
+        const usual = ${ROWS}.filter((r) => r.querySelectorAll(".badge").length === 1 && !r.textContent.includes("${LONG}"));
+        return { rows: usual.map((r) => r.getBoundingClientRect().height), lines: [...document.querySelectorAll("#main th, #main .k-when time")].filter((n) => n.getClientRects().length > 0).map(${LINES}),
+          words: usual.flatMap((r) => [...r.querySelectorAll(".word")]).map(${LINES}) };
+      })()`);
+      const apart = `(n) => { const cell = n.parentElement, next = parseFloat(getComputedStyle(cell).paddingRight); return n.getBoundingClientRect().right <= cell.getBoundingClientRect().right - next + 0.5; }`;
+      expect(await page.js<boolean>(`[...document.querySelectorAll("#main td .copy-ref, #main td .badge, #main td time")].every(${apart})`)).toBe(true); // no cell runs into the next
+      expect(seen.rows.length).toBeGreaterThan(50);
+      expect(Math.max(...seen.rows)).toBeLessThanOrEqual(57); // with its line
+      expect(Math.max(...seen.lines)).toBe(1);
+      expect(seen.words.length).toBeGreaterThan(100);
+      expect(Math.max(...seen.words)).toBe(1);
+      expect(await page.js<string[]>(outOf("main"))).toEqual([]);
+    } finally {
+      await page.js(`document.querySelector('#lang button[data-value="ko"]').click()`);
+    }
+  });
+
+  test("390: a key is a block with its name, last change and status, and no table head", async () => {
     await open(390, 844);
     expect(await page.js<boolean>(`document.querySelector("#main thead").getClientRects().length > 0`)).toBe(false);
     expect(await page.js<string[]>(outOf("main"))).toEqual([]);
-    const tops = await page.js<number[]>(`["k-name", "k-ref", "k-status"].map((c) => document.querySelector("#main tbody tr ." + c).getBoundingClientRect().top)`);
+    const tops = await page.js<number[]>(`["k-name", "k-when", "k-status"].map((c) => document.querySelector("#main tbody tr ." + c).getBoundingClientRect().top)`);
     expect(tops).toEqual([...tops].sort((a, b) => a - b));
   });
 
@@ -198,6 +223,7 @@ describe("the right column at 360px, in the fuller states", () => {
         await page.go("#/keys");
         const badges = `[...document.querySelectorAll("#main td.k-status .badge")]`;
         expect([width, await page.js<number>(`${badges}.length`)]).toEqual([width, 3]);
+        expect([width, await page.js<number>(`${LINES}(document.querySelector("#main .k-when time"))`)]).toEqual([width, 1]); // a date of another year too
         expect([width, await page.js<boolean>(`${badges}.every((b) => b.getBoundingClientRect().right <= b.parentElement.getBoundingClientRect().right)`)]).toEqual([width, true]);
       }
       for (const text of [github.repo, dir, `stripe/${LONG}`]) expect([text, seen.includes(text)]).toEqual([text, true]); // the fuller states were there

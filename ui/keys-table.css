@@ -59,7 +59,7 @@
   padding: 0.5rem;
   text-align: left;
   vertical-align: bottom;
-  word-break: keep-all;
+  white-space: nowrap;
   font-size: 0.8125rem;
   font-weight: 600;
   color: var(--muted);
@@ -91,7 +91,7 @@
 }
 
 .keys-table td {
-  padding: 0.6rem 0.5rem;
+  padding: 0.35rem 0.5rem;
   vertical-align: top;
   border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
@@ -127,12 +127,17 @@
   cursor: pointer;
 }
 
+.keys-table .word {
+  display: inline-block;
+  max-width: 100%;
+}
+
 .keys-table .about {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2; /* all of it is in the right column */
+  -webkit-line-clamp: 1; /* all of it is in the right column */
   overflow: hidden;
-  margin: 0.15rem 0 0;
+  margin: 0;
   color: var(--muted);
 }
 
@@ -151,19 +156,14 @@
 
 .keys-table .k-status .badge {
   white-space: nowrap;
-  margin: 0 0.25rem 0.25rem 0;
+  margin: 0 0.25rem 0.15rem 0;
 }
 
-.keys-table th.k-name { width: 23%; }
-.keys-table th.k-ref { width: 23%; }
-.keys-table th.k-env { width: 16%; }
-.keys-table th.k-projects { width: 11%; }
-.keys-table th.k-when { width: 12%; }
-
-.keys-table .ref {
-  color: var(--ink);
-  font-size: 0.75rem;
-}
+.keys-table th.k-name { width: 27%; }
+.keys-table th.k-ref { width: 19%; }
+.keys-table th.k-env { width: 15%; }
+.keys-table th.k-projects { width: 10%; }
+.keys-table th.k-when { width: 15%; }
 
 .copy-ref {
   min-height: 1.75rem;
@@ -172,8 +172,9 @@
 }
 
 .keys-table .copy-ref {
-  display: flex;
-  margin-top: 0.35rem;
+  padding: 0 0.4rem;
+  font-size: 0.75rem;
+  white-space: nowrap;
 }
 
 .ref-line {
@@ -193,16 +194,18 @@ mark {
     display: none;
   }
 
-  .keys-table th.k-name { width: 27%; }
-  .keys-table th.k-ref { width: 27%; }
-  .keys-table th.k-projects { width: 13%; }
-  .keys-table th.k-when { width: 15%; }
+  .keys-table th.k-name { width: 30%; }
+  .keys-table th.k-ref { width: 23%; }
+  .keys-table th.k-projects { width: 12%; }
+  .keys-table th.k-when { width: 18%; }
 }
 
 @container keys-table (max-width: 559px) {
   .k-projects {
     display: none;
   }
+
+  .keys-table th.k-when { width: 21%; }
 }
 
 @container keys-table (max-width: 439px) {
@@ -212,7 +215,7 @@ mark {
   }
 
   .keys-table thead,
-  .keys-table .copy-ref {
+  .keys-table td.k-ref {
     display: none;
   }
 
@@ -235,7 +238,6 @@ mark {
   }
 
   .keys-table td.k-name,
-  .keys-table td.k-ref,
   .keys-table td.k-status {
     flex: 1 0 100%;
   }
@@ -243,17 +245,6 @@ mark {
   .keys-table td.k-projects,
   .keys-table td.none {
     display: none;
-  }
-
-  /* a keycap, as in the other lists (D62) */
-  .keys-table .ref {
-    display: inline-block;
-    padding: 0.0625rem 0.5rem;
-    font-size: 0.8125rem;
-    background: var(--surface-2);
-    border: 1px solid var(--line);
-    border-bottom-width: 2px;
-    border-radius: 4px;
   }
 
   .keys-table .k-env::before,

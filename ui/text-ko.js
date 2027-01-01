@@ -173,7 +173,7 @@ export const TEXT = {
   "keys.col_name": "이름",
   "keys.col_ref": "대체키",
   "keys.col_env": "앱이 읽는 이름",
-  "keys.col_projects": "쓰는 프로젝트",
+  "keys.col_projects": "프로젝트",
   "keys.col_when": "마지막 변경",
   "keys.col_status": "상태",
   "keys.sort": "누르면 이 순서로 정렬합니다",

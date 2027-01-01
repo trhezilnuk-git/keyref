@@ -21,7 +21,7 @@ const CHIPS = {
   used: (secret, projects) => projectsOf(secret, projects).length > 0,
   unused: (secret, projects) => projectsOf(secret, projects).length === 0,
 };
-const countOf = (only, { secrets, projects }) => secrets.filter((s) => CHIPS[only](s, projects)).length;
+const countOf = (only, { secrets, projects }, find = "") => secrets.filter((s) => CHIPS[only](s, projects) && found(s, find)).length;
 /** The chosen chip; all when it was "to do" and nothing is left to do, because that chip is not there then. */
 export const chosenChip = (state, model) => (state.only === "todo" && countOf("todo", model) === 0 ? "all" : state.only);
 
@@ -68,13 +68,13 @@ export const copyRefButton = ({ el, t, notify, refLabel }, secret, fk) => el("bu
   },
 }, t("add.copy_ref"));
 
-/** One chip for each part of the list, with how many keys are in it. */
+/** One chip for each part of the list, with how many of the keys that were found are in it. "To do" goes only when the whole list has none. */
 export function chipsOf({ el, t, setState }, state, model) {
   if (model.secrets.length === 0) return [];
   const chosen = chosenChip(state, model);
-  return Object.keys(CHIPS).map((only) => ({ only, n: countOf(only, model) })).filter(({ only, n }) => only !== "todo" || n > 0).map(({ only, n }) =>
+  return Object.keys(CHIPS).filter((only) => only !== "todo" || countOf("todo", model) > 0).map((only) =>
     el("button", { type: "button", class: "only", "data-fk": `only:${only}`, "aria-pressed": only === chosen ? "true" : "false", on: { click: () => setState({ only }) } },
-      chipName(t, only), " ", el("span", { class: "n" }, t.number(n))));
+      chipName(t, only), " ", el("span", { class: "n" }, t.number(countOf(only, model, state.find)))));
 }
 export const chipName = (t, only) => t(only === "all" || only === "todo" ? `keys.only_${only}` : `keys.status_${only}`);
 
@@ -94,16 +94,18 @@ export function headOf({ el, t, setState }, state) {
 }
 
 export function rowOf(deps, state, secret, { selected, users, open }) {
-  const { el, t, when, refLabel } = deps;
+  const { el, t, refLabel } = deps;
   const mark = (text) => marked(el, text, state.find);
   const cell = (col, ...kids) => el("td", { role: "gridcell", class: `k-${col}`, "data-label": t(`keys.col_${col}`) }, ...kids);
+  const [first, ...rest] = refLabel(secret.ref).split(" / "); // each is a .word: the line turns between them, not inside one
   return el("tr", { id: `key-${secret.id}`, role: "row", "aria-selected": selected ? "true" : "false", tabIndex: -1, on: { click: open } },
     cell("name",
-      el("button", { type: "button", class: "t", "data-fk": `key:${secret.id}` }, mark(refLabel(secret.ref))),
+      el("button", { type: "button", class: "t", "data-fk": `key:${secret.id}` },
+        el("span", { class: "word" }, mark(first), rest.length > 0 ? " /" : null), rest.flatMap((word) => [" ", el("span", { class: "word" }, mark(word))])),
       el("p", { class: "about" }, mark(secret.description))),
-    cell("ref", el("span", { class: "ref" }, mark(secret.ref)), copyRefButton(deps, secret, "ref")),
+    cell("ref", copyRefButton(deps, secret, "ref")),
     el("td", { role: "gridcell", class: secret.envName ? "k-env" : "k-env none", "data-label": t("keys.col_env") }, secret.envName ? mark(secret.envName) : "—"),
     cell("projects", t.number(users)),
-    cell("when", when(secret.updatedAt)),
+    cell("when", el("time", { datetime: secret.updatedAt }, t.brief(secret.updatedAt))),
     cell("status", statusOf(secret, users).map((status) => el("span", { class: STATUS_CLASS[status] }, t(`keys.status_${status}`)))));
 }

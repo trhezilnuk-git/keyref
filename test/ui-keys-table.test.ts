@@ -83,7 +83,7 @@ describe("the table", () => {
   test("has a head for every column, a row for every key with the chosen one marked, and the number of projects", () => {
     const page = open({ selectedId: "apple" });
     const heads = page.node.all().filter((n) => n.tag === "th");
-    expect(heads.map((h) => h.textContent)).toEqual(["이름", "대체키", "앱이 읽는 이름", "쓰는 프로젝트", "마지막 변경", "상태"]);
+    expect(heads.map((h) => h.textContent)).toEqual(["이름", "대체키", "앱이 읽는 이름", "프로젝트", "마지막 변경", "상태"]);
     expect(heads.every((h) => h.props.scope === "col" && h.props.role === "columnheader")).toBe(true);
     expect(page.rows().map((r) => [r.props.role, r.props["aria-selected"]])).toEqual([["row", "false"], ["row", "true"], ["row", "false"]]);
     expect(page.rows().map((r) => r.querySelector(".k-projects")!.textContent)).toEqual(["2", "0", "1"]);
@@ -120,7 +120,62 @@ describe("the table", () => {
   });
 });
 
+describe("a row stays low", () => {
+  test("the stand-in key column has only the button, which says for which key; the whole address is on the right", () => {
+    const page = open({ selectedId: "mango" });
+    const cell = page.rows()[0]!.querySelector(".k-ref")!;
+    expect(cell.textContent).toBe(ko("add.copy_ref"));
+    expect(cell.querySelector("button")!.props["aria-label"]).toContain("svc/mango");
+    expect(page.rows().map((r) => r.textContent).join()).not.toContain("keyref://");
+    expect(page.detail.querySelector(".ref")!.textContent).toBe(SECRETS[0]!.ref);
+  });
+
+  test("the list still finds by the address", async () => {
+    const page = open();
+    await page.look("keyref://svc/zebra");
+    expect(page.ids()).toEqual(["zebra"]);
+  });
+
+  test("the last change is a short date with the exact time in the markup, and in words on the right", () => {
+    const page = open({ selectedId: "mango", when: (iso: string) => `exactly ${iso}` });
+    const time = page.rows()[0]!.querySelector(".k-when")!.all().find((n) => n.tag === "time")!;
+    expect(time.props.datetime).toBe(SECRETS[0]!.updatedAt);
+    expect(time.textContent).toBe(ko.brief(SECRETS[0]!.updatedAt));
+    expect(page.detail.textContent).toContain(`exactly ${SECRETS[0]!.updatedAt}`);
+  });
+
+  test("a short date has the year only when it is not this one", () => {
+    const now = new Date(2027, 0, 1, 12);
+    const on = (y: number, m: number, d: number): string => new Date(y, m, d, 12).toISOString();
+    expect([ko.brief(on(2027, 0, 1), now), ko.brief(on(2026, 11, 30), now)]).toEqual(["1월 1일", "2026. 12. 30."]);
+    expect([en.brief(on(2027, 0, 1), now), en.brief(on(2026, 11, 30), now)]).toEqual(["Jan 1", "Dec 30, 2026"]);
+  });
+
+  test("a name is kept in whole words: the service and the name are one piece each, and what was found is marked in them", async () => {
+    const page = open({ refLabel: (ref: string) => ref.replace(/^keyref:\/\/(.+)\/(.+)\?.*$/, "$1 / $2") });
+    await page.look("mang");
+    const name = page.byFk("key:mango");
+    expect(name.textContent).toBe("svc / mango");
+    expect(name.all().filter((n) => n.props.class === "word").map((n) => n.textContent)).toEqual(["svc /", "mango"]);
+    expect(name.all().filter((n) => n.tag === "mark").map((n) => n.textContent)).toEqual(["mang"]);
+  });
+});
+
 describe("the chips", () => {
+  test("count inside what the words find, so a number is never more than the rows it gives", async () => {
+    const page = open();
+    const said = (): string[] => page.chips().map((c) => c.textContent);
+    await page.look("zebra");
+    expect(said()).toEqual(["전체 1", "할 일 있음 1", "쓰는 중 1", "안 씀 0"]);
+    await page.look("mango"); // nothing to do in it, but there is something to do in the list: the chip stays
+    expect(said()).toEqual(["전체 1", "할 일 있음 0", "쓰는 중 1", "안 씀 0"]);
+    await page.press("only:todo");
+    expect(page.ids()).toEqual([]);
+    expect(page.byFk("only:todo").props["aria-pressed"]).toBe("true");
+    await page.look("");
+    expect(said()).toEqual(["전체 3", "할 일 있음 2", "쓰는 중 2", "안 씀 1"]);
+  });
+
   test("say how many, one is chosen, and work together with the words to find", async () => {
     const page = open();
     expect(page.chips().map((c) => [c.textContent, c.props["aria-pressed"]])).toEqual([["전체 3", "true"], ["할 일 있음 2", "false"], ["쓰는 중 2", "false"], ["안 씀 1", "false"]]);
